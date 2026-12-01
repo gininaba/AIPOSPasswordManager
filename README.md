@@ -36,7 +36,7 @@
     <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Version" /></a>
     <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-SDK%2036%2F37-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android SDK" /></a>
     <a href="https://github.com/gininaba/AIPOSPasswordManager/releases"><img src="https://img.shields.io/badge/Stable-v1.6.1-blue?style=flat-square" alt="Latest Stable Release" /></a>
-    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.7.0-beta.4"><img src="https://img.shields.io/badge/Beta-v1.7.0--beta.4-6366F1?style=flat-square" alt="Latest Beta Pre-Release" /></a>
+    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.7.0-beta.5"><img src="https://img.shields.io/badge/Beta-v1.7.0--beta.5-6366F1?style=flat-square" alt="Latest Beta Pre-Release" /></a>
     <a href="https://f-droid.org/packages/com.aipos.aipospm/"><img src="https://img.shields.io/f-droid/v/com.aipos.aipospm?style=flat-square&logo=f-droid&logoColor=white" alt="F-Droid" /></a>
     <a href="https://github.com/gininaba/AIPOSPasswordManager"><img src="https://img.shields.io/badge/Network-100%25%20Offline-success?style=flat-square" alt="100% Offline" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-orange?style=flat-square" alt="License" /></a>
@@ -62,7 +62,7 @@
 
 ## Features
 
-* **Material 3 Overhaul, R8 Optimization, Google-Style Autofill & Offline Passkeys (v1.7.0-beta.4)**:
+* **Material 3 Overhaul, R8 Optimization, Google-Style Autofill & Offline Passkeys (v1.7.0-beta.5)**:
   * **Material 3 & Material You UI Overhaul**: Full Material 3 tonal surface hierarchy across every screen, Appearance controls in Settings (**System / Light / Dark** segmented toggle + **Dynamic Color** wallpaper accents on Android 12+), grouped Settings sections, WCAG-AA semantic & category badges, adaptive tablet/foldable centered layouts, and system reduced-motion support.
   * **High-FPS Large Vault Scrolling & 2.8 MB R8 Build**: Single-pass `LazyColumn` card rendering, lazy icon registry loading, and R8 optimization + resource shrinking + ART Baseline Profiles (shrinking the release APK from ~16 MB to **2.8 MB** while keeping readable FOSS stack traces and full backup schema compatibility).
   * **Google Password Manager-Style Autofill, 2-Step Logins & 6-Box 2FA**: Android 11+ keyboard inline suggestion chips (`Gboard`, `Samsung Keyboard`, `SwiftKey`, `HeliBoard`, etc.) with 1-tap biometric fill, a 45-second domain-scoped session grace cache for seamless 2-step logins (e.g., `amazon.de`), direct single & 6-box split 2FA/TOTP autofill (e.g., `ebay.de`) plus 60-second TOTP clipboard auto-clear with window rollover, smart save-prompt suppression (toggleable in Settings), Material 3 bottom-sheet vault picker, inline **Suggest strong password**, and **WebLibre** (`eu.weblibre.gecko`) support.

@@ -1,5 +1,14 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-beta.5 (Beta Pre-Release — Autofill Stability & Precision Hotfix)
+
+> **Beta Testing Note:** This quick hotfix builds on `v1.7.0-beta.4` (Material 3 overhaul, 2.8 MB R8 build, security hardening) to fix a background Autofill crash and eliminate unwanted credential suggestions in chat and search boxes.
+
+- **Fixed Background Autofill Crash (e.g., Facebook Messenger on Android 16):** Hardened `AutofillStructureParser` against `null` elements inside Java `autofillHints` arrays and `htmlInfo.attributes` pairs, replaced recursive `AssistStructure` traversal with a bounded iterative stack (`4096`-node cap), moved parsing off the Main Thread, and guarded `FillCallback` calls with a `CoroutineExceptionHandler`.
+- **Stopped Autofill Suggestions on Chat, Reply & Search Boxes:** Tightened field detection so generic `EditText` fields, multi-line message composers, URL bars, and search inputs no longer trigger password/email suggestions unless a password field is on screen or you explicitly invoke manual Autofill (long-press → *Autofill*). Explicit 1-step, 2-step (Amazon/Google/eBay), and 2FA/OTP logins continue to trigger automatically.
+
+---
+
 ## What's New in v1.7.0-beta.4 (Beta Pre-Release — Material 3 Overhaul, 2.8 MB R8 Optimization & Security Hardening)
 
 > **Beta Testing Note:** This fourth beta build introduces a full **Material 3 / Material You** redesign, our first **R8-optimized release build (16 MB → 2.8 MB)** with ART Baseline Profiles, large-vault scroll optimizations, and credential security hardening—while keeping **zero `INTERNET` or `BLUETOOTH` permissions**. Please keep a recent encrypted backup from **Settings → Export Backup** before upgrading.

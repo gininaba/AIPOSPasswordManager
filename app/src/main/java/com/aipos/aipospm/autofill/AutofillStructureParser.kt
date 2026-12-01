@@ -91,7 +91,7 @@ object AutofillStructureParser {
         val currentText: String?
     )
 
-    fun parse(structure: AssistStructure): ParsedAutofillStructure {
+    fun parse(structure: AssistStructure, isManualRequest: Boolean = false): ParsedAutofillStructure {
         var foundWebDomain: String? = null
         val packageName = structure.activityComponent?.packageName
         val allowWebDomain = packageName != null && packageName in TRUSTED_BROWSER_PACKAGES
@@ -186,7 +186,13 @@ object AutofillStructureParser {
                     ?: if (focusedCandidate.isConfirmPassword) {
                         candidates.take(idx).lastOrNull { it.isPassword }
                     } else null
-            } else if (focusedCandidate.isUsername || focusedCandidate.isEditableText) {
+            } else if (shouldTreatFocusedFieldAsUsername(
+                    isUsername = focusedCandidate.isUsername,
+                    isEditableText = focusedCandidate.isEditableText,
+                    hasPasswordOnScreen = passwordCandidates.isNotEmpty(),
+                    isManualRequest = isManualRequest
+                )
+            ) {
                 targetUsername = focusedCandidate
                 val idx = candidates.indexOf(focusedCandidate)
                 val followingPasswords = candidates.drop(idx + 1).filter { it.isPassword }
@@ -314,11 +320,29 @@ object AutofillStructureParser {
         return node.text?.toString()?.takeIf { it.isNotEmpty() }
     }
 
-    private fun traverseNode(node: AssistStructure.ViewNode, action: (AssistStructure.ViewNode) -> Unit) {
-        action(node)
-        for (i in 0 until node.childCount) {
-            val child = node.getChildAt(i) ?: continue
-            traverseNode(child, action)
+    private const val MAX_TRAVERSAL_NODES = 4096
+
+    private fun traverseNode(root: AssistStructure.ViewNode, action: (AssistStructure.ViewNode) -> Unit) {
+        val stack = ArrayDeque<AssistStructure.ViewNode>()
+        stack.addLast(root)
+        var visited = 0
+        while (stack.isNotEmpty() && visited < MAX_TRAVERSAL_NODES) {
+            val node = stack.removeLast()
+            visited++
+            action(node)
+            val count = try {
+                node.childCount
+            } catch (_: Throwable) {
+                0
+            }
+            for (i in count - 1 downTo 0) {
+                val child = try {
+                    node.getChildAt(i)
+                } catch (_: Throwable) {
+                    null
+                } ?: continue
+                stack.addLast(child)
+            }
         }
     }
 
@@ -337,7 +361,9 @@ object AutofillStructureParser {
         if (htmlInfo != null) {
             val tag = htmlInfo.tag?.lowercase(Locale.ROOT) ?: ""
             if (tag == "input") {
-                val typeAttr = htmlInfo.attributes?.firstOrNull { it.first.equals("type", ignoreCase = true) }?.second?.lowercase(Locale.ROOT) ?: "text"
+                val typeAttr = htmlInfo.attributes
+                    ?.firstOrNull { it?.first?.equals("type", ignoreCase = true) == true }
+                    ?.second?.lowercase(Locale.ROOT) ?: "text"
                 if (typeAttr != "hidden" && typeAttr != "submit" && typeAttr != "button" && typeAttr != "checkbox" && typeAttr != "radio") {
                     return true
                 }
@@ -353,11 +379,11 @@ object AutofillStructureParser {
             return true
         }
         val htmlInfo = node.htmlInfo
-        if (htmlInfo != null && htmlInfo.tag.equals("input", ignoreCase = true)) {
+        if (htmlInfo != null && htmlInfo.tag?.equals("input", ignoreCase = true) == true) {
             val attrs = htmlInfo.attributes ?: emptyList()
-            val maxLen = attrs.firstOrNull { it.first.equals("maxlength", ignoreCase = true) }?.second?.trim()
+            val maxLen = attrs.firstOrNull { it?.first?.equals("maxlength", ignoreCase = true) == true }?.second?.trim()
             if (maxLen == "1") return true
-            val ariaLabel = attrs.firstOrNull { it.first.equals("aria-label", ignoreCase = true) }?.second?.lowercase(Locale.ROOT) ?: ""
+            val ariaLabel = attrs.firstOrNull { it?.first?.equals("aria-label", ignoreCase = true) == true }?.second?.lowercase(Locale.ROOT) ?: ""
             if (isSplitDigitLabel(ariaLabel)) return true
         }
         val idEntry = node.idEntry?.lowercase(Locale.ROOT) ?: ""
@@ -376,11 +402,11 @@ object AutofillStructureParser {
 
     fun isOtpField(node: AssistStructure.ViewNode): Boolean {
         val htmlInfo = node.htmlInfo
-        if (htmlInfo != null && htmlInfo.tag.equals("input", ignoreCase = true)) {
+        if (htmlInfo != null && htmlInfo.tag?.equals("input", ignoreCase = true) == true) {
             val attributes = htmlInfo.attributes ?: emptyList()
             for (attr in attributes) {
-                val key = attr.first.lowercase(Locale.ROOT)
-                val value = attr.second.lowercase(Locale.ROOT)
+                val key = attr?.first?.lowercase(Locale.ROOT) ?: continue
+                val value = attr.second?.lowercase(Locale.ROOT) ?: ""
                 if (key == "autocomplete" && (value == "one-time-code" || value.contains("one-time"))) return true
                 if ((key == "name" || key == "id" || key == "placeholder" || key == "aria-label") && isOtpKeyword(value)) {
                     return true
@@ -395,12 +421,13 @@ object AutofillStructureParser {
     }
 
     fun isOtpField(
-        hints: Array<String>?,
+        hints: Array<out String?>?,
         idEntry: String?,
         hintText: String?
     ): Boolean {
         if (hints != null) {
             for (hint in hints) {
+                if (hint.isNullOrBlank()) continue
                 if (isOtpKeyword(hint)) return true
             }
         }
@@ -434,8 +461,8 @@ object AutofillStructureParser {
             if (tag == "input") {
                 val attributes = htmlInfo.attributes ?: emptyList()
                 for (attr in attributes) {
-                    val key = attr.first.lowercase(Locale.ROOT)
-                    val value = attr.second.lowercase(Locale.ROOT)
+                    val key = attr?.first?.lowercase(Locale.ROOT) ?: continue
+                    val value = attr.second?.lowercase(Locale.ROOT) ?: ""
 
                     if (key == "type" && value == "password") return true
                     if (key == "autocomplete" && (value.contains("password") || value == "current-password" || value == "new-password")) return true
@@ -453,13 +480,14 @@ object AutofillStructureParser {
     }
 
     fun isPasswordField(
-        hints: Array<String>?,
+        hints: Array<out String?>?,
         inputType: Int,
         idEntry: String?,
         hintText: String?
     ): Boolean {
         if (hints != null) {
             for (hint in hints) {
+                if (hint.isNullOrBlank()) continue
                 if (hint.equals(View.AUTOFILL_HINT_PASSWORD, ignoreCase = true) ||
                     hint.contains("password", ignoreCase = true)
                 ) {
@@ -496,8 +524,8 @@ object AutofillStructureParser {
             if (tag == "input") {
                 val attributes = htmlInfo.attributes ?: emptyList()
                 for (attr in attributes) {
-                    val key = attr.first.lowercase(Locale.ROOT)
-                    val value = attr.second.lowercase(Locale.ROOT)
+                    val key = attr?.first?.lowercase(Locale.ROOT) ?: continue
+                    val value = attr.second?.lowercase(Locale.ROOT) ?: ""
                     if (key == "autocomplete" && value.contains("new-password")) return true
                     if ((key == "name" || key == "id") && isNewPasswordKeyword(value)) return true
                 }
@@ -512,12 +540,13 @@ object AutofillStructureParser {
     }
 
     fun isNewPasswordField(
-        hints: Array<String>?,
+        hints: Array<out String?>?,
         idEntry: String?,
         hintText: String?
     ): Boolean {
         if (hints != null) {
             for (hint in hints) {
+                if (hint.isNullOrBlank()) continue
                 val normalized = hint.lowercase(Locale.ROOT)
                 if (normalized == "newpassword" || normalized == "new-password" || normalized.contains("new_password")) {
                     return true
@@ -536,8 +565,8 @@ object AutofillStructureParser {
             if (tag == "input") {
                 val attributes = htmlInfo.attributes ?: emptyList()
                 for (attr in attributes) {
-                    val key = attr.first.lowercase(Locale.ROOT)
-                    val value = attr.second.lowercase(Locale.ROOT)
+                    val key = attr?.first?.lowercase(Locale.ROOT) ?: continue
+                    val value = attr.second?.lowercase(Locale.ROOT) ?: ""
                     if ((key == "name" || key == "id" || key == "placeholder") && isConfirmPasswordKeyword(value)) {
                         return true
                     }
@@ -578,20 +607,56 @@ object AutofillStructureParser {
             value.contains("verify password")
     }
 
+    /**
+     * Prevents Autofill from popping up credential chips on chat reply boxes, search bars,
+     * and generic EditTexts. A plain editable text box without username/email hints is only
+     * treated as a login username target if a password field is also on screen or the user
+     * explicitly triggered manual Autofill (long-press -> Autofill).
+     */
+    internal fun shouldTreatFocusedFieldAsUsername(
+        isUsername: Boolean,
+        isEditableText: Boolean,
+        hasPasswordOnScreen: Boolean,
+        isManualRequest: Boolean
+    ): Boolean {
+        if (isUsername) return true
+        return isEditableText && (hasPasswordOnScreen || isManualRequest)
+    }
+
+    internal fun isNonLoginInput(
+        inputType: Int,
+        idEntry: String?,
+        hintText: String?
+    ): Boolean {
+        if ((inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) return true
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        if (variation == InputType.TYPE_TEXT_VARIATION_URI) return true
+
+        val cleanId = idEntry?.lowercase(Locale.ROOT) ?: ""
+        val cleanHint = hintText?.lowercase(Locale.ROOT) ?: ""
+        val nonLoginKeywords = listOf(
+            "search", "query", "message", "chat", "reply", "comment",
+            "composer", "compose", "caption", "status", "note", "ask meta"
+        )
+        return nonLoginKeywords.any { cleanId.contains(it) || cleanHint.contains(it) }
+    }
+
     fun isUsernameField(node: AssistStructure.ViewNode): Boolean {
         val htmlInfo = node.htmlInfo
         if (htmlInfo != null) {
             val tag = htmlInfo.tag?.lowercase(Locale.ROOT) ?: ""
+            if (tag == "textarea") return false
             if (tag == "input") {
                 val attributes = htmlInfo.attributes ?: emptyList()
                 for (attr in attributes) {
-                    val key = attr.first.lowercase(Locale.ROOT)
-                    val value = attr.second.lowercase(Locale.ROOT)
+                    val key = attr?.first?.lowercase(Locale.ROOT) ?: continue
+                    val value = attr.second?.lowercase(Locale.ROOT) ?: ""
 
+                    if (key == "type" && value == "search") return false
                     if (key == "type" && value == "email") return true
                     if (key == "autocomplete" && (value == "username" || value == "email" || value.contains("username") || value.contains("email"))) return true
                     if ((key == "name" || key == "id") && (value.contains("user") || value.contains("email") || value.contains("login") || value.contains("account"))) {
-                        if (!value.contains("pass") && !value.contains("pwd")) return true
+                        if (!value.contains("pass") && !value.contains("pwd") && !value.contains("search")) return true
                     }
                 }
             }
@@ -606,7 +671,7 @@ object AutofillStructureParser {
     }
 
     fun isUsernameField(
-        hints: Array<String>?,
+        hints: Array<out String?>?,
         inputType: Int,
         idEntry: String?,
         hintText: String?
@@ -615,6 +680,7 @@ object AutofillStructureParser {
 
         if (hints != null) {
             for (hint in hints) {
+                if (hint.isNullOrBlank()) continue
                 if (hint.equals(View.AUTOFILL_HINT_USERNAME, ignoreCase = true) ||
                     hint.equals(View.AUTOFILL_HINT_EMAIL_ADDRESS, ignoreCase = true) ||
                     hint.equals(View.AUTOFILL_HINT_PHONE, ignoreCase = true)
@@ -624,10 +690,11 @@ object AutofillStructureParser {
             }
         }
 
+        if (isNonLoginInput(inputType, idEntry, hintText)) return false
+
         val variation = inputType and InputType.TYPE_MASK_VARIATION
         val isEmailVariation = variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS ||
-            variation == InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
         if (isEmailVariation) return true
 
         val cleanId = idEntry?.lowercase(Locale.ROOT) ?: ""

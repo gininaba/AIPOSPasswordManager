@@ -38,10 +38,15 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
-            versionName = "1.7.0-beta.4",
-            minVersionCode = 15,
-            headline = "Material 3 Overhaul, 2.8 MB R8 Optimization & Security Hardening",
+            versionName = "1.7.0-beta.5",
+            minVersionCode = 16,
+            headline = "Autofill Stability Fix, Material 3 Overhaul & 2.8 MB R8 Build",
             highlights = listOf(
+                ReleaseHighlight(
+                    title = "Fixed Autofill Crash & Chat/Search Suggestions",
+                    description = "Fixed a background NullPointerException when apps like Facebook Messenger pass null elements in autofillHints, moved parsing off the main thread, and stopped Autofill from triggering on chat, reply, and search boxes.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                ),
                 ReleaseHighlight(
                     title = "Material 3 & Material You Overhaul",
                     description = "Redesigned every screen with full M3 surface hierarchy, Appearance controls (System / Light / Dark + Dynamic Color toggle), grouped Settings sections, WCAG-AA category badges, and reduced-motion support.",
@@ -56,11 +61,6 @@ object ReleaseChangelogCatalog {
                     title = "Credential & Lockout Security Hardening",
                     description = "Persisted exponential brute-force lockout across app restarts, enforced strict caller & WebAuthn rpId verification in CredentialManager, and tightened external-activity Auto-Lock windows.",
                     icon = ReleaseHighlightIcon.SECURITY
-                ),
-                ReleaseHighlight(
-                    title = "Multi-Step & 6-Box 2FA Autofill",
-                    description = "Inline keyboard chips (HeliBoard/Gboard), 45s grace window for 2-step logins (like Amazon), direct single & 6-box split TOTP autofill (like eBay), and smart save-prompt suppression.",
-                    icon = ReleaseHighlightIcon.AUTOFILL
                 ),
                 ReleaseHighlight(
                     title = "Settings Backup & First-Launch Restore",

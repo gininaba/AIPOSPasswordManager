@@ -29,6 +29,7 @@ import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.CryptoManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -48,7 +49,9 @@ import kotlinx.coroutines.launch
 @RequiresApi(Build.VERSION_CODES.O)
 class AiposAutofillService : AutofillService() {
 
-    private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val serviceScope = CoroutineScope(
+        Dispatchers.IO + SupervisorJob() + CoroutineExceptionHandler { _, _ -> }
+    )
     private val database by lazy { AppDatabase.getInstance(this) }
     private val cryptoManager by lazy { CryptoManager.shared }
     private val vaultPrefs by lazy { VaultPreferencesManager.getInstance(this) }
@@ -82,28 +85,41 @@ class AiposAutofillService : AutofillService() {
         cancellationSignal: CancellationSignal,
         callback: FillCallback
     ) {
-        val structure = request.fillContexts.lastOrNull()?.structure ?: run {
-            callback.onSuccess(null)
+        val fillContexts = try {
+            request.fillContexts
+        } catch (_: Throwable) {
+            runCatching { callback.onSuccess(null) }
+            return
+        }
+        val structure = fillContexts.lastOrNull()?.structure ?: run {
+            runCatching { callback.onSuccess(null) }
             return
         }
 
-        val rawParsed = AutofillStructureParser.parse(structure)
-        if (!rawParsed.hasTargetFields) {
-            callback.onSuccess(null)
-            return
-        }
-
-        // Recover webDomain from earlier FillContexts in multi-step browser flows (e.g. amazon.de / ebay.de)
-        val effectiveWebDomain = rawParsed.webDomain
-            ?: AutofillStructureParser.resolveSessionWebDomain(request.fillContexts)
-        val parsed = if (effectiveWebDomain != rawParsed.webDomain) {
-            rawParsed.copy(webDomain = effectiveWebDomain)
-        } else {
-            rawParsed
-        }
+        val isManualRequest = (request.flags and FillRequest.FLAG_MANUAL_REQUEST) != 0
 
         val fillJob = serviceScope.launch {
             try {
+                val rawParsed = AutofillStructureParser.parse(
+                    structure = structure,
+                    isManualRequest = isManualRequest
+                )
+                if (!rawParsed.hasTargetFields) {
+                    if (!cancellationSignal.isCanceled) {
+                        runCatching { callback.onSuccess(null) }
+                    }
+                    return@launch
+                }
+
+                // Recover webDomain from earlier FillContexts in multi-step browser flows (e.g. amazon.de / ebay.de)
+                val effectiveWebDomain = rawParsed.webDomain
+                    ?: AutofillStructureParser.resolveSessionWebDomain(fillContexts)
+                val parsed = if (effectiveWebDomain != rawParsed.webDomain) {
+                    rawParsed.copy(webDomain = effectiveWebDomain)
+                } else {
+                    rawParsed
+                }
+
                 val passwords = database.passwordDao().getActivePasswordsList()
                 val baseMatches = AutofillMatcher.findMatches(passwords, parsed.webDomain, parsed.packageName)
 
@@ -167,13 +183,13 @@ class AiposAutofillService : AutofillService() {
                 }
 
                 if (!cancellationSignal.isCanceled) {
-                    callback.onSuccess(responseBuilder.build())
+                    runCatching { callback.onSuccess(responseBuilder.build()) }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (_: Throwable) {
                 if (!cancellationSignal.isCanceled) {
-                    callback.onFailure(e.message)
+                    runCatching { callback.onSuccess(null) }
                 }
             }
         }
@@ -514,16 +530,16 @@ class AiposAutofillService : AutofillService() {
                         saveIntent,
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                     )
-                    callback.onSuccess(pendingIntent.intentSender)
+                    runCatching { callback.onSuccess(pendingIntent.intentSender) }
                 } else {
                     saveIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     startActivity(saveIntent)
-                    callback.onSuccess()
+                    runCatching { callback.onSuccess() }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                callback.onSuccess()
+            } catch (_: Throwable) {
+                runCatching { callback.onSuccess() }
             }
         }
     }
