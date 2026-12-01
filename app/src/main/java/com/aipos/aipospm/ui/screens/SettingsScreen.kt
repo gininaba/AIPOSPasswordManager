@@ -5,6 +5,7 @@ import com.aipos.aipospm.MainActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +25,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -35,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,7 +83,10 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aipos.aipospm.data.ReleaseChangelogCatalog
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.ClipboardHelper
+import com.aipos.aipospm.ui.components.WhatsNewBottomSheet
 import com.aipos.aipospm.ui.theme.DangerRed
 import com.aipos.aipospm.ui.theme.SecurityGreen
 import com.aipos.aipospm.ui.theme.WarningAmber
@@ -112,6 +120,10 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
+    val swipeToDeleteEnabled by vaultPrefs.swipeToDeleteEnabled.collectAsStateWithLifecycle()
+    val autofillSavePromptEnabled by vaultPrefs.autofillSavePromptEnabled.collectAsStateWithLifecycle()
+    var showWhatsNewSheet by remember { mutableStateOf(false) }
 
     fun checkPasskeyProviderEnabled(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -180,6 +192,8 @@ fun SettingsScreen(
     var confirmBackupPasswordVisible by remember { mutableStateOf(false) }
     var showSetBackupPasswordDialog by remember { mutableStateOf(false) }
     var pendingExportPassword by remember { mutableStateOf("") }
+    var includeAppSettings by remember { mutableStateOf(true) }
+    var pendingIncludeSettings by remember { mutableStateOf(true) }
     var isBackupInProgress by remember { mutableStateOf(false) }
 
     var backupPasswordToEnter by remember { mutableStateOf("") }
@@ -255,10 +269,13 @@ fun SettingsScreen(
             passwordViewModel.exportBackup(
                 uri = uri,
                 password = pwd,
+                includeAppSettings = pendingIncludeSettings,
                 onSuccess = {
                     isBackupInProgress = false
                     scope.launch {
-                        snackbarHostState.showSnackbar("Backup exported successfully")
+                        snackbarHostState.showSnackbar(
+                            if (pendingIncludeSettings) "Backup & app settings exported" else "Backup exported successfully"
+                        )
                     }
                 },
                 onError = { error ->
@@ -363,6 +380,33 @@ fun SettingsScreen(
                         },
                         shape = RoundedCornerShape(12.dp)
                     )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { includeAppSettings = !includeAppSettings }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = includeAppSettings,
+                            onCheckedChange = { includeAppSettings = it }
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Include app settings",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "Auto-lock, screen privacy, sort order, swipe & autofill",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -370,6 +414,7 @@ fun SettingsScreen(
                     onClick = {
                         if (passwordsMatch) {
                             pendingExportPassword = backupPasswordToSet
+                            pendingIncludeSettings = includeAppSettings
                             showSetBackupPasswordDialog = false
                             MainActivity.setExpectingExternalActivity(true)
                             exportLauncher.launch("aipospm_backup.bin")
@@ -445,8 +490,10 @@ fun SettingsScreen(
                                 onSuccess = {
                                     isBackupInProgress = false
                                     importUriString = null
+                                    authViewModel.refreshSettingsFromStorage()
+                                    apiKeyViewModel?.refreshPreferencesFromStorage()
                                     scope.launch {
-                                        snackbarHostState.showSnackbar("Database restored successfully")
+                                        snackbarHostState.showSnackbar("Database & settings restored successfully")
                                     }
                                 },
                                 onError = { error ->
@@ -666,6 +713,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .bounceClick {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            MainActivity.setExpectingExternalActivity(true)
                             try {
                                 val intent = Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
                                     data = android.net.Uri.parse("package:com.aipos.aipospm")
@@ -675,7 +723,9 @@ fun SettingsScreen(
                                 try {
                                     val fallback = Intent(android.provider.Settings.ACTION_SETTINGS)
                                     context.startActivity(fallback)
-                                } catch (_: Exception) {}
+                                } catch (_: Exception) {
+                                    MainActivity.setExpectingExternalActivity(false)
+                                }
                             }
                         } else {
                             scope.launch {
@@ -748,6 +798,43 @@ fun SettingsScreen(
                         contentDescription = "Configure Autofill",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Autofill Save Prompt Toggle (#21)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Prompt to Save New Passwords",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Ask to save credentials after sign-in when not already stored in your vault",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = autofillSavePromptEnabled,
+                        onCheckedChange = { vaultPrefs.setAutofillSavePromptEnabled(it) }
                     )
                 }
             }
@@ -1116,6 +1203,43 @@ fun SettingsScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Swipe Left to Delete Toggle (#19 — OFF by default)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Swipe Left to Delete",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Allow swiping left on entries to move them to Trash (off by default to prevent accidental deletions)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = swipeToDeleteEnabled,
+                        onCheckedChange = { vaultPrefs.setSwipeToDeleteEnabled(it) }
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
 
             // Backup & Restore Section
@@ -1263,12 +1387,33 @@ fun SettingsScreen(
                 )
             }
 
-            val appVersion = remember(context) {
+            val versionInfo = remember(context) {
+                VaultPreferencesManager.resolveAppVersionInfo(context)
+            }
+            val appVersion = "v${versionInfo.second}"
+
+            fun openExternalUrl(url: String, fallbackUrl: String? = null) {
+                MainActivity.setExpectingExternalActivity(true)
                 try {
-                    val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-                    "v${pkgInfo.versionName ?: "1.7.0-beta.2"}"
+                    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                    context.startActivity(intent)
                 } catch (_: Exception) {
-                    "v1.7.0-beta.2"
+                    if (fallbackUrl != null) {
+                        try {
+                            MainActivity.setExpectingExternalActivity(true)
+                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                        } catch (_: Exception) {
+                            MainActivity.setExpectingExternalActivity(false)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("No browser found to open link")
+                            }
+                        }
+                    } else {
+                        MainActivity.setExpectingExternalActivity(false)
+                        scope.launch {
+                            snackbarHostState.showSnackbar("No browser found to open link")
+                        }
+                    }
                 }
             }
 
@@ -1288,8 +1433,118 @@ fun SettingsScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Zero-Permission Updates & Release Notes Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdateAlt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Updates & Release Notes",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Text(
+                        text = "AIPOS has zero internet permissions for maximum security. Check for new releases manually or track GitHub releases automatically with Obtainium.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Button(
+                        onClick = { showWhatsNewSheet = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("What's New in $appVersion")
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { openExternalUrl(ReleaseChangelogCatalog.GITHUB_RELEASES_URL) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("GitHub Releases", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { openExternalUrl(ReleaseChangelogCatalog.FDROID_URL) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Open on F-Droid", maxLines = 1)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            openExternalUrl(
+                                url = ReleaseChangelogCatalog.OBTAINIUM_DEEPLINK_URL,
+                                fallbackUrl = ReleaseChangelogCatalog.OBTAINIUM_FALLBACK_URL
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Auto-Notify with Obtainium")
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    if (showWhatsNewSheet) {
+        val currentVersionName = remember(context) {
+            VaultPreferencesManager.resolveAppVersionInfo(context).second
+        }
+        WhatsNewBottomSheet(
+            currentVersionName = currentVersionName,
+            onDismiss = { showWhatsNewSheet = false },
+            onOpenGitHubReleases = {
+                showWhatsNewSheet = false
+                MainActivity.setExpectingExternalActivity(true)
+                try {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ReleaseChangelogCatalog.GITHUB_RELEASES_URL))
+                    )
+                } catch (_: Exception) {
+                    MainActivity.setExpectingExternalActivity(false)
+                }
+            }
+        )
     }
 
     if (showViewKeyPasswordDialog) {

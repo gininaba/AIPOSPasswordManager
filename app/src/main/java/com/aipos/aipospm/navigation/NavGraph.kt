@@ -91,6 +91,8 @@ fun NavGraph(
         composable(Screen.Setup.route) {
             SetupScreen(
                 authViewModel = authViewModel,
+                passwordViewModel = passwordViewModel,
+                apiKeyViewModel = apiKeyViewModel,
                 canUseBiometric = canUseBiometric,
                 onSetupComplete = {
                     navController.navigate(Screen.Home.route) {

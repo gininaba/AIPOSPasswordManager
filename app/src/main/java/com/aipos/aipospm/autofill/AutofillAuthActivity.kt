@@ -1,6 +1,7 @@
 package com.aipos.aipospm.autofill
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.assist.AssistStructure
 import android.content.Context
@@ -106,6 +107,7 @@ class AutofillAuthActivity : FragmentActivity() {
 
     companion object {
         const val MODE_FILL_ENTRY = "fill_entry"
+        const val MODE_FILL_OTP = "fill_otp"
         const val MODE_PICKER = "picker"
         const val MODE_SUGGEST_PASSWORD = "suggest_password"
 
@@ -114,6 +116,7 @@ class AutofillAuthActivity : FragmentActivity() {
         const val EXTRA_USERNAME_ID = "com.aipos.aipospm.autofill.USERNAME_ID"
         const val EXTRA_PASSWORD_ID = "com.aipos.aipospm.autofill.PASSWORD_ID"
         const val EXTRA_CONFIRM_PASSWORD_ID = "com.aipos.aipospm.autofill.CONFIRM_PASSWORD_ID"
+        const val EXTRA_OTP_IDS = "com.aipos.aipospm.autofill.OTP_IDS"
         const val EXTRA_WEB_DOMAIN = "com.aipos.aipospm.autofill.WEB_DOMAIN"
         const val EXTRA_TARGET_PACKAGE = "com.aipos.aipospm.autofill.TARGET_PACKAGE"
         const val EXTRA_PREFILL_USERNAME = "com.aipos.aipospm.autofill.PREFILL_USERNAME"
@@ -127,6 +130,7 @@ class AutofillAuthActivity : FragmentActivity() {
             usernameId: AutofillId?,
             passwordId: AutofillId?,
             confirmPasswordId: AutofillId? = null,
+            otpFieldIds: List<AutofillId> = emptyList(),
             webDomain: String? = null,
             targetPackageName: String? = null,
             prefillUsername: String? = null,
@@ -140,6 +144,9 @@ class AutofillAuthActivity : FragmentActivity() {
                 putExtra(EXTRA_USERNAME_ID, usernameId)
                 putExtra(EXTRA_PASSWORD_ID, passwordId)
                 putExtra(EXTRA_CONFIRM_PASSWORD_ID, confirmPasswordId)
+                if (otpFieldIds.isNotEmpty()) {
+                    putParcelableArrayListExtra(EXTRA_OTP_IDS, ArrayList(otpFieldIds))
+                }
                 putExtra(EXTRA_WEB_DOMAIN, webDomain)
                 putExtra(EXTRA_TARGET_PACKAGE, targetPackageName)
                 putExtra(EXTRA_PREFILL_USERNAME, prefillUsername)
@@ -180,18 +187,23 @@ class AutofillAuthActivity : FragmentActivity() {
         var usernameId: AutofillId? = getParcelableCompat(EXTRA_USERNAME_ID)
         var passwordId: AutofillId? = getParcelableCompat(EXTRA_PASSWORD_ID)
         var confirmPasswordId: AutofillId? = getParcelableCompat(EXTRA_CONFIRM_PASSWORD_ID)
+        var otpFieldIds: List<AutofillId> = getParcelableArrayListCompat(EXTRA_OTP_IDS)
 
-        if (usernameId == null && passwordId == null) {
+        if (usernameId == null && passwordId == null && otpFieldIds.isEmpty()) {
             val structure: AssistStructure? = getParcelableCompat(AutofillManager.EXTRA_ASSIST_STRUCTURE)
             if (structure != null) {
                 val parsed = AutofillStructureParser.parse(structure)
                 usernameId = parsed.usernameId
                 passwordId = parsed.passwordId
                 confirmPasswordId = parsed.confirmPasswordId
+                otpFieldIds = parsed.otpFieldIds
                 if (webDomain.isNullOrBlank()) webDomain = parsed.webDomain
                 if (targetPackage.isNullOrBlank()) targetPackage = parsed.packageName
             }
         }
+
+        val isOtpOnlyFlow = initialMode == MODE_FILL_OTP ||
+            (otpFieldIds.isNotEmpty() && usernameId == null && passwordId == null)
 
         val displayTarget = AutofillMatcher.resolveDisplayTarget(this, webDomain, targetPackage)
         val defaultSaveTitle = AutofillMatcher.deriveDefaultTitle(
@@ -204,6 +216,7 @@ class AutofillAuthActivity : FragmentActivity() {
             AIPOSPasswordManagerTheme {
                 AutofillBottomSheetHost(
                     initialMode = initialMode,
+                    isOtpOnlyFlow = isOtpOnlyFlow,
                     targetEntryId = targetEntryId,
                     entryTitleHint = entryTitleHint,
                     entryUsernameHint = entryUsernameHint,
@@ -216,12 +229,17 @@ class AutofillAuthActivity : FragmentActivity() {
                     usernameId = usernameId,
                     passwordId = passwordId,
                     confirmPasswordId = confirmPasswordId,
+                    otpFieldIds = otpFieldIds,
                     onDismiss = {
                         setResult(Activity.RESULT_CANCELED)
                         finish()
                     },
                     onCredentialSelected = { entry ->
-                        fulfillAutofill(entry, usernameId, passwordId)
+                        if (isOtpOnlyFlow && otpFieldIds.isNotEmpty()) {
+                            fulfillOtp(entry, otpFieldIds, webDomain, targetPackage)
+                        } else {
+                            fulfillAutofill(entry, usernameId, passwordId, webDomain, targetPackage)
+                        }
                     },
                     onUseGeneratedPassword = { title, username, password ->
                         saveAndFillGeneratedPassword(
@@ -240,7 +258,7 @@ class AutofillAuthActivity : FragmentActivity() {
         }
     }
 
-    private inline fun <reified T> getParcelableCompat(key: String): T? {
+    private inline fun <reified T : android.os.Parcelable> getParcelableCompat(key: String): T? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(key, T::class.java)
         } else {
@@ -249,10 +267,21 @@ class AutofillAuthActivity : FragmentActivity() {
         }
     }
 
+    private inline fun <reified T : android.os.Parcelable> getParcelableArrayListCompat(key: String): List<T> {
+        val list = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(key, T::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayListExtra<T>(key)
+        }
+        return list ?: emptyList()
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun AutofillBottomSheetHost(
         initialMode: String,
+        isOtpOnlyFlow: Boolean,
         targetEntryId: Int,
         entryTitleHint: String?,
         entryUsernameHint: String?,
@@ -265,6 +294,7 @@ class AutofillAuthActivity : FragmentActivity() {
         usernameId: AutofillId?,
         passwordId: AutofillId?,
         confirmPasswordId: AutofillId?,
+        otpFieldIds: List<AutofillId>,
         onDismiss: () -> Unit,
         onCredentialSelected: (PasswordEntry) -> Unit,
         onUseGeneratedPassword: (title: String, username: String, password: String) -> Unit
@@ -293,11 +323,38 @@ class AutofillAuthActivity : FragmentActivity() {
         var genUsername by remember { mutableStateOf(prefillUsername) }
         var isSavingGenerated by remember { mutableStateOf(false) }
 
-        // Launch biometric immediately on open
+        fun fulfillTargetEntryById(fromRealAuth: Boolean) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val entry = database.passwordDao().getActivePasswordByIdSync(targetEntryId)
+                if (entry != null) {
+                    if (initialMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
+                        fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = fromRealAuth)
+                    } else {
+                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth)
+                    }
+                } else {
+                    withContext(Dispatchers.Main) { onDismiss() }
+                }
+            }
+        }
+
+        // Launch biometric or honor 45-second same-domain multi-step grace window (never when device is locked)
         LaunchedEffect(Unit) {
+            val keyguardLocked = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+            if (keyguardLocked) {
+                AutofillSessionCache.clear()
+            }
+            val isDirectFill = (initialMode == MODE_FILL_ENTRY || initialMode == MODE_FILL_OTP) && targetEntryId > 0
+            if (!keyguardLocked && isDirectFill && AutofillSessionCache.isEntryRecentlyUnlocked(targetEntryId, webDomain, targetPackage)) {
+                isAuthenticated = true
+                fulfillTargetEntryById(fromRealAuth = false)
+                return@LaunchedEffect
+            }
+
             val canBiometric = canAuthenticateBiometric()
             if (masterPasswordManager.isBiometricEnabled() && canBiometric) {
                 val subtitle = when {
+                    initialMode == MODE_FILL_OTP && !entryTitleHint.isNullOrBlank() -> "Fill 2FA code for $entryTitleHint"
                     initialMode == MODE_FILL_ENTRY && !entryTitleHint.isNullOrBlank() -> {
                         if (!entryUsernameHint.isNullOrBlank()) "Fill $entryTitleHint ($entryUsernameHint)"
                         else "Fill $entryTitleHint"
@@ -309,15 +366,8 @@ class AutofillAuthActivity : FragmentActivity() {
                     subtitle = subtitle,
                     onSuccess = {
                         isAuthenticated = true
-                        if (initialMode == MODE_FILL_ENTRY && targetEntryId > 0) {
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                val entry = database.passwordDao().getActivePasswordByIdSync(targetEntryId)
-                                if (entry != null) {
-                                    fulfillAutofillSuspend(entry, usernameId, passwordId)
-                                } else {
-                                    withContext(Dispatchers.Main) { onDismiss() }
-                                }
-                            }
+                        if (isDirectFill) {
+                            fulfillTargetEntryById(fromRealAuth = true)
                         }
                     },
                     onUsePassword = { showPasswordSheet = true },
@@ -336,8 +386,13 @@ class AutofillAuthActivity : FragmentActivity() {
         LaunchedEffect(isAuthenticated, currentMode) {
             if (isAuthenticated && currentMode == MODE_PICKER && allPasswords.isEmpty()) {
                 val loaded = withContext(Dispatchers.IO) {
-                    database.passwordDao().getActivePasswordsList()
-                        .filter { AutofillMatcher.isFillableCredential(it) }
+                    database.passwordDao().getActivePasswordsList().filter { entry ->
+                        if (isOtpOnlyFlow) {
+                            !entry.encryptedTotpSecret.isNullOrBlank() && !entry.totpIv.isNullOrBlank()
+                        } else {
+                            AutofillMatcher.isFillableCredential(entry)
+                        }
+                    }
                 }
                 val matched = AutofillMatcher.findMatches(loaded, webDomain, targetPackage)
                 allPasswords = loaded
@@ -420,12 +475,16 @@ class AutofillAuthActivity : FragmentActivity() {
                                             masterPasswordInput = ""
                                             isAuthenticated = true
                                             showPasswordSheet = false
-                                            if (currentMode == MODE_FILL_ENTRY && targetEntryId > 0) {
+                                            if ((currentMode == MODE_FILL_ENTRY || currentMode == MODE_FILL_OTP) && targetEntryId > 0) {
                                                 val entry = withContext(Dispatchers.IO) {
                                                     database.passwordDao().getActivePasswordByIdSync(targetEntryId)
                                                 }
                                                 if (entry != null) {
-                                                    fulfillAutofillSuspend(entry, usernameId, passwordId)
+                                                    if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
+                                                        fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = true)
+                                                    } else {
+                                                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
+                                                    }
                                                 } else {
                                                     onDismiss()
                                                 }
@@ -1043,10 +1102,79 @@ class AutofillAuthActivity : FragmentActivity() {
     private fun fulfillAutofill(
         entry: PasswordEntry,
         usernameId: AutofillId?,
-        passwordId: AutofillId?
+        passwordId: AutofillId?,
+        webDomain: String?,
+        targetPackage: String?
     ) {
         lifecycleScope.launch {
-            fulfillAutofillSuspend(entry, usernameId, passwordId)
+            fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
+        }
+    }
+
+    private fun fulfillOtp(
+        entry: PasswordEntry,
+        otpFieldIds: List<AutofillId>,
+        webDomain: String?,
+        targetPackage: String?
+    ) {
+        lifecycleScope.launch {
+            fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = true)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun fulfillOtpSuspend(
+        entry: PasswordEntry,
+        otpFieldIds: List<AutofillId>,
+        webDomain: String?,
+        targetPackage: String?,
+        fromRealAuth: Boolean
+    ) {
+        if (otpFieldIds.isEmpty()) {
+            withContext(Dispatchers.Main) {
+                setResult(Activity.RESULT_CANCELED)
+                finish()
+            }
+            return
+        }
+
+        val code = AutofillTotpNotifier.decryptAndGenerateCode(
+            entry = entry,
+            cryptoManager = cryptoManager,
+            allowRollover = true
+        )
+        if (code.isNullOrEmpty()) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(applicationContext, "No 2FA TOTP configured for ${entry.title}", Toast.LENGTH_SHORT).show()
+                setResult(Activity.RESULT_CANCELED)
+                finish()
+            }
+            return
+        }
+
+        val datasetBuilder = Dataset.Builder()
+        if (otpFieldIds.size == 1) {
+            datasetBuilder.setValue(otpFieldIds[0], AutofillValue.forText(code))
+        } else {
+            val fillCount = minOf(otpFieldIds.size, code.length)
+            for (i in 0 until fillCount) {
+                datasetBuilder.setValue(otpFieldIds[i], AutofillValue.forText(code[i].toString()))
+            }
+        }
+
+        // Only record a new grace window after real user authentication (prevents infinite TTL chaining)
+        if (fromRealAuth) {
+            AutofillSessionCache.recordAuthenticatedFill(entry.id, webDomain, targetPackage)
+        }
+        AutofillTotpNotifier.copyCodeWithToast(applicationContext, code)
+
+        val replyIntent = Intent().apply {
+            putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, datasetBuilder.build())
+        }
+
+        withContext(Dispatchers.Main) {
+            setResult(Activity.RESULT_OK, replyIntent)
+            finish()
         }
     }
 
@@ -1054,7 +1182,10 @@ class AutofillAuthActivity : FragmentActivity() {
     private suspend fun fulfillAutofillSuspend(
         entry: PasswordEntry,
         usernameId: AutofillId?,
-        passwordId: AutofillId?
+        passwordId: AutofillId?,
+        webDomain: String?,
+        targetPackage: String?,
+        fromRealAuth: Boolean
     ) {
         if (usernameId == null && passwordId == null) {
             withContext(Dispatchers.Main) {
@@ -1102,12 +1233,19 @@ class AutofillAuthActivity : FragmentActivity() {
             return
         }
 
-        // Automatically copy 6-digit TOTP code with 30s auto-clear if entry has 2FA configured
-        AutofillTotpNotifier.copyTotpIfConfigured(
-            context = applicationContext,
-            entry = entry,
-            cryptoManager = cryptoManager
-        )
+        // Only start/refresh the 45s grace window after a real biometric/master-password unlock
+        if (fromRealAuth) {
+            AutofillSessionCache.recordAuthenticatedFill(entry.id, webDomain, targetPackage)
+        }
+
+        // Only auto-copy 2FA TOTP to clipboard when actually filling a password field (never early on Step 1 username-only)
+        if (passwordId != null) {
+            AutofillTotpNotifier.copyTotpIfConfigured(
+                context = applicationContext,
+                entry = entry,
+                cryptoManager = cryptoManager
+            )
+        }
 
         val replyIntent = Intent().apply {
             putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, datasetBuilder.build())

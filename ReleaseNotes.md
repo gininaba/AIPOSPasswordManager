@@ -1,5 +1,18 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-beta.3 (Beta Pre-Release — Autofill 2-Step & 6-Box 2FA, Settings Backup, Drag Reorder & Update Tools)
+
+> **Beta Testing Note:** This third beta build resolves community feedback from `v1.7.0-beta.2` (Issues #19, #20, and #21) and introduces zero-permission update tools & an offline "What's New" sheet. Please keep a recent encrypted backup from **Settings → Export Backup** before upgrading.
+
+- **Stopped Autofill Save Prompt Spam (#21):** Android's `"Do you want to save the password in AIPOS?"` prompt is no longer attached on routine logins when a matching entry already exists in your vault (only attached for new credentials or password-change forms), and can also be disabled completely via **Settings → Security → Prompt to Save New Passwords**.
+- **Seamless 2-Step Login Autofill (#21 — e.g., `amazon.de`):** Fixed blank `webScheme` handling, added multi-step session `webDomain` recovery across `FillContext`s, and introduced a 45-second domain-scoped in-memory session grace cache (automatically wiped on screen-off / vault lock) so Step 2 promotes Step 1's selected account to #1 and fills without a duplicate Master Password / Biometric prompt.
+- **Direct Single & 6-Box Split 2FA/TOTP Autofill (#21 — e.g., `ebay.de`):** Automatically detects single OTP inputs (`one-time-code`, `totp`, `bestätigungscode`, etc.) and 4–8 box split digit fields, offering **`2FA Code • <Title>`** inline chips that populate all 6 boxes simultaneously. Also extended TOTP clipboard auto-clear to 60 seconds with automatic `+5s` window rollover when `<= 5s` remain.
+- **Encrypted App Settings Backup (v8) & First-Launch Restore (#20):** Encrypted `.bin` backups now optionally bundle your app preferences (auto-lock timeout, screen privacy, biometric preference, sort orders, swipe-to-delete, and autofill save prompts — 100% backward-compatible with v1–v7 backups), and first-time **Setup** now includes a 1-step **"Restore from Encrypted Backup"** flow that sets your Master Password, creates a fresh Emergency Recovery Key, and restores your vault + settings in one shot.
+- **Swipe-to-Delete Safety Toggle & Drag-and-Drop Custom Reordering (#19):** Swipe-left-to-delete is now **OFF by default** to prevent accidental deletions and can be re-enabled anytime under **Settings → General → Swipe Left to Delete**. In **Custom Order** mode, you can now **long-press and drag** any entry smoothly up or down alongside the existing Up/Down arrow buttons.
+- **Zero-Permission Update Tools & Offline "What's New" Sheet:** Existing users automatically see a one-time post-unlock **What's New** Material 3 bottom sheet after upgrading, and **Settings → About → Updates & Release Notes** offers offline release notes plus 1-tap links to **GitHub Releases**, **F-Droid**, and **Obtainium** (`obtainium://add/...`)—with **zero `INTERNET` or `BLUETOOTH` permissions**.
+
+---
+
 ## What's New in v1.7.0-beta.2 (Beta Pre-Release — Keyboard Privacy, IME Insets & Enterprise Passkey AAGUID)
 
 > **Beta Testing Note:** This second beta build resolves community feedback from `v1.7.0-beta.1` (Issues #18, #15, and #13). Please keep a recent encrypted backup from **Settings → Export Encrypted Backup** before upgrading.

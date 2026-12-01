@@ -125,6 +125,11 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
         vaultPrefs.setApiKeyPinFavorites(pin)
     }
 
+    fun refreshPreferencesFromStorage() {
+        _sortOption.value = vaultPrefs.getApiKeySortOption()
+        _pinFavorites.value = vaultPrefs.getApiKeyPinFavorites()
+    }
+
     fun reorderApiKeys(items: List<ApiKeyEntry>, fromIndex: Int, toIndex: Int) {
         if (fromIndex == toIndex || fromIndex !in items.indices || toIndex !in items.indices) return
         val reordered = items.toMutableList()

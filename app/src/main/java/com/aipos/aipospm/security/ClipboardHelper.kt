@@ -103,14 +103,20 @@ object ClipboardHelper {
         return testDelegate ?: SystemClipboardDelegate(context.applicationContext ?: context)
     }
 
-    fun copyAndScheduleClear(context: Context, label: String, text: String, onCleared: () -> Unit = {}) {
+    fun copyAndScheduleClear(
+        context: Context,
+        label: String,
+        text: String,
+        customDelayMillis: Long = clearDelayMillis,
+        onCleared: () -> Unit = {}
+    ) {
         val delegate = getDelegate(context)
         delegate.setPrimaryClip(label, text)
         val copiedTimestamp = delegate.getPrimaryClipTimestamp()
 
         currentJob?.cancel()
         currentJob = scope.launch {
-            delay(clearDelayMillis)
+            delay(customDelayMillis)
             val currentText = delegate.getPrimaryClipText()
             val shouldClear = when {
                 currentText != null -> currentText == text

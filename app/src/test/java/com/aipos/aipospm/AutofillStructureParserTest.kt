@@ -110,4 +110,33 @@ class AutofillStructureParserTest {
         // Missing password must return null so we never prompt to save blank passwords
         assertNull(AutofillStructureParser.mergeSaveSteps(listOf(step1UsernameOnly)))
     }
+
+    @Test
+    fun testOtpFieldDetection() {
+        assertTrue(AutofillStructureParser.isOtpField(arrayOf("one-time-code"), null, null))
+        assertTrue(AutofillStructureParser.isOtpField(arrayOf("2faOtp"), null, null))
+        assertTrue(AutofillStructureParser.isOtpField(null, "2faAppOtpCode", null))
+        assertTrue(AutofillStructureParser.isOtpField(null, "totp_input", null))
+        assertTrue(AutofillStructureParser.isOtpField(null, null, "Bestätigungscode eingeben"))
+        assertTrue(AutofillStructureParser.isOtpField(null, null, "Enter verification code"))
+
+        assertFalse(AutofillStructureParser.isOtpField(arrayOf(View.AUTOFILL_HINT_PASSWORD), "login_password", "Password"))
+        assertFalse(AutofillStructureParser.isOtpField(null, "notes_field", "Personal notes"))
+        // Regression: plain words containing substring "otp" must NOT false-positive
+        assertFalse(AutofillStructureParser.isOtpField(null, "footpath_route", "Enter hotplate model"))
+        assertFalse(AutofillStructureParser.isOtpField(null, "invoice_notpaid", "notpresent"))
+    }
+
+    @Test
+    fun testSplitOtpDigitBoxLabelDetection() {
+        assertTrue(AutofillStructureParser.isSplitDigitLabel("otp_1"))
+        assertTrue(AutofillStructureParser.isSplitDigitLabel("digit-3"))
+        assertTrue(AutofillStructureParser.isSplitDigitLabel("pin-box-6"))
+        assertTrue(AutofillStructureParser.isSplitDigitLabel("ziffer 2"))
+        assertTrue(AutofillStructureParser.isSplitDigitLabel("otp-input"))
+
+        assertFalse(AutofillStructureParser.isSplitDigitLabel(""))
+        assertFalse(AutofillStructureParser.isSplitDigitLabel("username"))
+        assertFalse(AutofillStructureParser.isSplitDigitLabel("password"))
+    }
 }

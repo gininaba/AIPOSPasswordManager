@@ -1,7 +1,11 @@
 package com.aipos.aipospm.autofill
 
+import android.app.KeyguardManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
@@ -18,8 +22,11 @@ import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import com.aipos.aipospm.R
 import com.aipos.aipospm.data.AppDatabase
+import com.aipos.aipospm.data.PasswordEntry
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.CryptoManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,9 +40,10 @@ import kotlinx.coroutines.launch
  *
  * Features:
  * - Android 11+ (API 30+) IME inline keyboard strip chips (matched credentials,
- *   strong password suggestion on sign-up forms, and a pinned AIPOS Vault action chip)
- * - Adaptive Day/Night Material 3 fallback dropdown cards for older keyboards/OS versions
- * - Automatic SaveInfo registration + onSaveRequest bottom-sheet flow (Save / Update)
+ *   2FA/TOTP codes for single & 6-box split OTP forms, strong password suggestions,
+ *   and a pinned AIPOS Vault action chip)
+ * - Multi-step login session continuity via AutofillSessionCache + FillContext domain fallback
+ * - Smart SaveInfo suppression (never nags on already-saved credentials; toggleable in Settings)
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class AiposAutofillService : AutofillService() {
@@ -43,6 +51,31 @@ class AiposAutofillService : AutofillService() {
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val database by lazy { AppDatabase.getInstance(this) }
     private val cryptoManager by lazy { CryptoManager.shared }
+    private val vaultPrefs by lazy { VaultPreferencesManager.getInstance(this) }
+    private var screenOffRegistered = false
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                AutofillSessionCache.clear()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            ContextCompat.registerReceiver(
+                this,
+                screenOffReceiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            screenOffRegistered = true
+        } catch (_: Exception) {
+            screenOffRegistered = false
+        }
+    }
 
     override fun onFillRequest(
         request: FillRequest,
@@ -54,16 +87,48 @@ class AiposAutofillService : AutofillService() {
             return
         }
 
-        val parsed = AutofillStructureParser.parse(structure)
-        if (!parsed.hasTargetFields) {
+        val rawParsed = AutofillStructureParser.parse(structure)
+        if (!rawParsed.hasTargetFields) {
             callback.onSuccess(null)
             return
+        }
+
+        // Recover webDomain from earlier FillContexts in multi-step browser flows (e.g. amazon.de / ebay.de)
+        val effectiveWebDomain = rawParsed.webDomain
+            ?: AutofillStructureParser.resolveSessionWebDomain(request.fillContexts)
+        val parsed = if (effectiveWebDomain != rawParsed.webDomain) {
+            rawParsed.copy(webDomain = effectiveWebDomain)
+        } else {
+            rawParsed
         }
 
         val fillJob = serviceScope.launch {
             try {
                 val passwords = database.passwordDao().getActivePasswordsList()
-                val matches = AutofillMatcher.findMatches(passwords, parsed.webDomain, parsed.packageName)
+                val baseMatches = AutofillMatcher.findMatches(passwords, parsed.webDomain, parsed.packageName)
+
+                // Promote the account authenticated seconds ago on Step 1 to #1 for Step 2 / Step 3
+                val keyguardLocked = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+                if (keyguardLocked) {
+                    AutofillSessionCache.clear()
+                }
+                val recentEntryId = if (keyguardLocked) null else {
+                    AutofillSessionCache.getRecentEntryForContext(
+                        webDomain = parsed.webDomain,
+                        packageName = parsed.packageName
+                    )
+                }
+                val matches: List<PasswordEntry> = if (recentEntryId != null) {
+                    val recentEntry = baseMatches.firstOrNull { it.id == recentEntryId }
+                        ?: passwords.firstOrNull { it.id == recentEntryId && AutofillMatcher.isFillableCredential(it) }
+                    if (recentEntry != null) {
+                        listOf(recentEntry) + baseMatches.filterNot { it.id == recentEntryId }
+                    } else {
+                        baseMatches
+                    }
+                } else {
+                    baseMatches
+                }
 
                 val responseBuilder = FillResponse.Builder()
 
@@ -75,165 +140,31 @@ class AiposAutofillService : AutofillService() {
                     request.inlineSuggestionsRequest?.maxSuggestionCount ?: 0
                 } else 0
 
-                val shouldOfferSuggestPassword =
-                    parsed.passwordId != null && (parsed.isNewPasswordFlow || matches.isEmpty())
+                val isOtpOnlyScreen = parsed.otpFieldIds.isNotEmpty() && parsed.passwordId == null
 
-                // Reserve 1 inline slot for the trailing Vault chip, and 1 for Suggest Password if active
-                val reservedSlots = 1 + if (shouldOfferSuggestPassword) 1 else 0
-                val maxMatchChips = if (inlineSpecs.isNotEmpty() && maxInlineSlots > 0) {
-                    maxOf(0, minOf(3, maxInlineSlots - reservedSlots))
-                } else {
-                    3
-                }
-
-                var inlineSlotIndex = 0
-
-                // Helper to build a suggest-strong-password dataset
-                fun addSuggestPasswordDataset() {
-                    val menuPresentation = RemoteViews(packageName, R.layout.autofill_generate_item)
-                    val inlinePresentation = if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                        inlineSpecs.isNotEmpty() &&
-                        inlineSlotIndex < maxInlineSlots
-                    ) {
-                        val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
-                        inlineSlotIndex++
-                        InlinePresentationHelper.createSuggestPasswordChip(
-                            context = this@AiposAutofillService,
-                            spec = spec,
-                            requestCodeOffset = 500
-                        )
-                    } else null
-
-                    val intentSender = AutofillAuthActivity.createIntentSender(
-                        context = this@AiposAutofillService,
-                        mode = AutofillAuthActivity.MODE_SUGGEST_PASSWORD,
-                        entryId = -2,
-                        usernameId = parsed.usernameId,
-                        passwordId = parsed.passwordId,
-                        confirmPasswordId = parsed.confirmPasswordId,
-                        webDomain = parsed.webDomain,
-                        targetPackageName = parsed.packageName,
-                        prefillUsername = parsed.usernameText,
-                        requestCode = REQUEST_CODE_SUGGEST
-                    )
-
-                    responseBuilder.addDataset(
-                        buildAuthenticatedDataset(
-                            parsed = parsed,
-                            menuPresentation = menuPresentation,
-                            inlinePresentation = inlinePresentation,
-                            intentSender = intentSender
-                        )
-                    )
-                }
-
-                // On sign-up / new-password forms, surface "Suggest strong password" FIRST (Google style)
-                if (shouldOfferSuggestPassword && parsed.isNewPasswordFlow) {
-                    addSuggestPasswordDataset()
-                }
-
-                // 1. Add matching credential datasets
-                for ((idx, match) in matches.take(maxMatchChips).withIndex()) {
-                    val primaryLabel = match.username.ifBlank { match.title }
-                    val secondaryLabel = if (match.username.isNotBlank()) {
-                        match.title
-                    } else {
-                        AutofillMatcher.extractCleanDomain(match.url).ifBlank { "AIPOS Vault" }
-                    }
-
-                    val menuPresentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
-                        setTextViewText(R.id.autofill_title, primaryLabel)
-                        setTextViewText(R.id.autofill_subtitle, secondaryLabel)
-                    }
-
-                    val inlinePresentation = if (
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                        inlineSpecs.isNotEmpty() &&
-                        inlineSlotIndex < maxInlineSlots
-                    ) {
-                        val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
-                        inlineSlotIndex++
-                        InlinePresentationHelper.createCredentialChip(
-                            context = this@AiposAutofillService,
-                            spec = spec,
-                            title = primaryLabel,
-                            subtitle = secondaryLabel,
-                            requestCodeOffset = idx + 1
-                        )
-                    } else null
-
-                    val intentSender = AutofillAuthActivity.createIntentSender(
-                        context = this@AiposAutofillService,
-                        mode = AutofillAuthActivity.MODE_FILL_ENTRY,
-                        entryId = match.id,
-                        usernameId = parsed.usernameId,
-                        passwordId = parsed.passwordId,
-                        confirmPasswordId = parsed.confirmPasswordId,
-                        webDomain = parsed.webDomain,
-                        targetPackageName = parsed.packageName,
-                        entryTitle = match.title,
-                        entryUsername = match.username,
-                        requestCode = match.id
-                    )
-
-                    responseBuilder.addDataset(
-                        buildAuthenticatedDataset(
-                            parsed = parsed,
-                            menuPresentation = menuPresentation,
-                            inlinePresentation = inlinePresentation,
-                            intentSender = intentSender
-                        )
-                    )
-                }
-
-                // When no matches exist on a non-signup password form, offer Suggest Strong Password after matches
-                if (shouldOfferSuggestPassword && !parsed.isNewPasswordFlow) {
-                    addSuggestPasswordDataset()
-                }
-
-                // 2. Add trailing pinned "AIPOS Password Manager" Vault picker dataset
-                val vaultMenuPresentation = RemoteViews(packageName, R.layout.autofill_search_item)
-                val vaultInlinePresentation = if (
-                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                    inlineSpecs.isNotEmpty() &&
-                    inlineSlotIndex < maxInlineSlots
-                ) {
-                    val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
-                    val hasOtherChips = inlineSlotIndex > 0
-                    InlinePresentationHelper.createVaultActionChip(
-                        context = this@AiposAutofillService,
-                        spec = spec,
-                        pinned = hasOtherChips && maxInlineSlots >= 2,
-                        showLabel = !hasOtherChips,
-                        requestCodeOffset = 900
-                    )
-                } else null
-
-                val searchIntentSender = AutofillAuthActivity.createIntentSender(
-                    context = this@AiposAutofillService,
-                    mode = AutofillAuthActivity.MODE_PICKER,
-                    entryId = -1,
-                    usernameId = parsed.usernameId,
-                    passwordId = parsed.passwordId,
-                    confirmPasswordId = parsed.confirmPasswordId,
-                    webDomain = parsed.webDomain,
-                    targetPackageName = parsed.packageName,
-                    prefillUsername = parsed.usernameText,
-                    requestCode = REQUEST_CODE_PICKER
-                )
-
-                responseBuilder.addDataset(
-                    buildAuthenticatedDataset(
+                if (isOtpOnlyScreen) {
+                    populateOtpDatasets(
+                        responseBuilder = responseBuilder,
                         parsed = parsed,
-                        menuPresentation = vaultMenuPresentation,
-                        inlinePresentation = vaultInlinePresentation,
-                        intentSender = searchIntentSender
+                        matches = matches,
+                        inlineSpecs = inlineSpecs,
+                        maxInlineSlots = maxInlineSlots
                     )
-                )
+                } else {
+                    populateLoginDatasets(
+                        responseBuilder = responseBuilder,
+                        parsed = parsed,
+                        matches = matches,
+                        inlineSpecs = inlineSpecs,
+                        maxInlineSlots = maxInlineSlots
+                    )
 
-                // 3. Attach SaveInfo so Android invokes onSaveRequest when a password is submitted
-                buildSaveInfo(parsed)?.let { responseBuilder.setSaveInfo(it) }
+                    // Smart SaveInfo gating: only prompt to save on genuinely new accounts or sign-up/change-password flows,
+                    // and respect the user's Settings toggle so already-saved logins never trigger save spam.
+                    if (vaultPrefs.isAutofillSavePromptEnabled() && (matches.isEmpty() || parsed.isNewPasswordFlow)) {
+                        buildSaveInfo(parsed)?.let { responseBuilder.setSaveInfo(it) }
+                    }
+                }
 
                 if (!cancellationSignal.isCanceled) {
                     callback.onSuccess(responseBuilder.build())
@@ -252,7 +183,282 @@ class AiposAutofillService : AutofillService() {
         }
     }
 
+    private fun populateOtpDatasets(
+        responseBuilder: FillResponse.Builder,
+        parsed: ParsedAutofillStructure,
+        matches: List<PasswordEntry>,
+        inlineSpecs: List<android.widget.inline.InlinePresentationSpec>,
+        maxInlineSlots: Int
+    ) {
+        val totpMatches = matches.filter {
+            !it.encryptedTotpSecret.isNullOrBlank() && !it.totpIv.isNullOrBlank()
+        }
+
+        val maxOtpChips = if (inlineSpecs.isNotEmpty() && maxInlineSlots > 0) {
+            maxOf(0, minOf(3, maxInlineSlots - 1))
+        } else 3
+
+        var inlineSlotIndex = 0
+        for ((idx, match) in totpMatches.take(maxOtpChips).withIndex()) {
+            val chipTitle = "2FA Code • ${match.title}"
+            val chipSubtitle = match.username.ifBlank { "Fill 6-digit TOTP" }
+
+            val menuPresentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
+                setTextViewText(R.id.autofill_title, chipTitle)
+                setTextViewText(R.id.autofill_subtitle, chipSubtitle)
+            }
+
+            val inlinePresentation = if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                inlineSpecs.isNotEmpty() &&
+                inlineSlotIndex < maxInlineSlots
+            ) {
+                val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
+                inlineSlotIndex++
+                InlinePresentationHelper.createTotpChip(
+                    context = this,
+                    spec = spec,
+                    title = chipTitle,
+                    subtitle = chipSubtitle,
+                    requestCodeOffset = 600 + idx
+                )
+            } else null
+
+            val intentSender = AutofillAuthActivity.createIntentSender(
+                context = this,
+                mode = AutofillAuthActivity.MODE_FILL_OTP,
+                entryId = match.id,
+                usernameId = null,
+                passwordId = null,
+                otpFieldIds = parsed.otpFieldIds,
+                webDomain = parsed.webDomain,
+                targetPackageName = parsed.packageName,
+                entryTitle = match.title,
+                entryUsername = match.username,
+                requestCode = REQUEST_CODE_OTP_BASE + match.id
+            )
+
+            responseBuilder.addDataset(
+                buildAuthenticatedDataset(
+                    targetIds = parsed.otpFieldIds,
+                    menuPresentation = menuPresentation,
+                    inlinePresentation = inlinePresentation,
+                    intentSender = intentSender
+                )
+            )
+        }
+
+        // Trailing AIPOS Vault chip so the user can still pick any 2FA account if domain didn't auto-match
+        val vaultMenuPresentation = RemoteViews(packageName, R.layout.autofill_search_item)
+        val vaultInlinePresentation = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            inlineSpecs.isNotEmpty() &&
+            inlineSlotIndex < maxInlineSlots
+        ) {
+            val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
+            val hasOtherChips = inlineSlotIndex > 0
+            InlinePresentationHelper.createVaultActionChip(
+                context = this,
+                spec = spec,
+                pinned = hasOtherChips && maxInlineSlots >= 2,
+                showLabel = !hasOtherChips,
+                requestCodeOffset = 905
+            )
+        } else null
+
+        val pickerIntentSender = AutofillAuthActivity.createIntentSender(
+            context = this,
+            mode = AutofillAuthActivity.MODE_PICKER,
+            entryId = -1,
+            usernameId = null,
+            passwordId = null,
+            otpFieldIds = parsed.otpFieldIds,
+            webDomain = parsed.webDomain,
+            targetPackageName = parsed.packageName,
+            requestCode = REQUEST_CODE_PICKER
+        )
+
+        responseBuilder.addDataset(
+            buildAuthenticatedDataset(
+                targetIds = parsed.otpFieldIds,
+                menuPresentation = vaultMenuPresentation,
+                inlinePresentation = vaultInlinePresentation,
+                intentSender = pickerIntentSender
+            )
+        )
+    }
+
+    private fun populateLoginDatasets(
+        responseBuilder: FillResponse.Builder,
+        parsed: ParsedAutofillStructure,
+        matches: List<PasswordEntry>,
+        inlineSpecs: List<android.widget.inline.InlinePresentationSpec>,
+        maxInlineSlots: Int
+    ) {
+        val loginTargetIds = buildList<AutofillId> {
+            parsed.usernameId?.let { add(it) }
+            parsed.passwordId?.let { add(it) }
+            parsed.confirmPasswordId?.let { add(it) }
+        }
+
+        val shouldOfferSuggestPassword =
+            parsed.passwordId != null && (parsed.isNewPasswordFlow || matches.isEmpty())
+
+        val reservedSlots = 1 + if (shouldOfferSuggestPassword) 1 else 0
+        val maxMatchChips = if (inlineSpecs.isNotEmpty() && maxInlineSlots > 0) {
+            maxOf(0, minOf(3, maxInlineSlots - reservedSlots))
+        } else {
+            3
+        }
+
+        var inlineSlotIndex = 0
+
+        fun addSuggestPasswordDataset() {
+            val menuPresentation = RemoteViews(packageName, R.layout.autofill_generate_item)
+            val inlinePresentation = if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                inlineSpecs.isNotEmpty() &&
+                inlineSlotIndex < maxInlineSlots
+            ) {
+                val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
+                inlineSlotIndex++
+                InlinePresentationHelper.createSuggestPasswordChip(
+                    context = this@AiposAutofillService,
+                    spec = spec,
+                    requestCodeOffset = 500
+                )
+            } else null
+
+            val intentSender = AutofillAuthActivity.createIntentSender(
+                context = this@AiposAutofillService,
+                mode = AutofillAuthActivity.MODE_SUGGEST_PASSWORD,
+                entryId = -2,
+                usernameId = parsed.usernameId,
+                passwordId = parsed.passwordId,
+                confirmPasswordId = parsed.confirmPasswordId,
+                webDomain = parsed.webDomain,
+                targetPackageName = parsed.packageName,
+                prefillUsername = parsed.usernameText,
+                requestCode = REQUEST_CODE_SUGGEST
+            )
+
+            responseBuilder.addDataset(
+                buildAuthenticatedDataset(
+                    targetIds = loginTargetIds,
+                    menuPresentation = menuPresentation,
+                    inlinePresentation = inlinePresentation,
+                    intentSender = intentSender
+                )
+            )
+        }
+
+        if (shouldOfferSuggestPassword && parsed.isNewPasswordFlow) {
+            addSuggestPasswordDataset()
+        }
+
+        for ((idx, match) in matches.take(maxMatchChips).withIndex()) {
+            val primaryLabel = match.username.ifBlank { match.title }
+            val secondaryLabel = if (match.username.isNotBlank()) {
+                match.title
+            } else {
+                AutofillMatcher.extractCleanDomain(match.url).ifBlank { "AIPOS Vault" }
+            }
+
+            val menuPresentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
+                setTextViewText(R.id.autofill_title, primaryLabel)
+                setTextViewText(R.id.autofill_subtitle, secondaryLabel)
+            }
+
+            val inlinePresentation = if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                inlineSpecs.isNotEmpty() &&
+                inlineSlotIndex < maxInlineSlots
+            ) {
+                val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
+                inlineSlotIndex++
+                InlinePresentationHelper.createCredentialChip(
+                    context = this@AiposAutofillService,
+                    spec = spec,
+                    title = primaryLabel,
+                    subtitle = secondaryLabel,
+                    requestCodeOffset = idx + 1
+                )
+            } else null
+
+            val intentSender = AutofillAuthActivity.createIntentSender(
+                context = this@AiposAutofillService,
+                mode = AutofillAuthActivity.MODE_FILL_ENTRY,
+                entryId = match.id,
+                usernameId = parsed.usernameId,
+                passwordId = parsed.passwordId,
+                confirmPasswordId = parsed.confirmPasswordId,
+                webDomain = parsed.webDomain,
+                targetPackageName = parsed.packageName,
+                entryTitle = match.title,
+                entryUsername = match.username,
+                requestCode = match.id
+            )
+
+            responseBuilder.addDataset(
+                buildAuthenticatedDataset(
+                    targetIds = loginTargetIds,
+                    menuPresentation = menuPresentation,
+                    inlinePresentation = inlinePresentation,
+                    intentSender = intentSender
+                )
+            )
+        }
+
+        if (shouldOfferSuggestPassword && !parsed.isNewPasswordFlow) {
+            addSuggestPasswordDataset()
+        }
+
+        val vaultMenuPresentation = RemoteViews(packageName, R.layout.autofill_search_item)
+        val vaultInlinePresentation = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            inlineSpecs.isNotEmpty() &&
+            inlineSlotIndex < maxInlineSlots
+        ) {
+            val spec = inlineSpecs[minOf(inlineSlotIndex, inlineSpecs.lastIndex)]
+            val hasOtherChips = inlineSlotIndex > 0
+            InlinePresentationHelper.createVaultActionChip(
+                context = this@AiposAutofillService,
+                spec = spec,
+                pinned = hasOtherChips && maxInlineSlots >= 2,
+                showLabel = !hasOtherChips,
+                requestCodeOffset = 900
+            )
+        } else null
+
+        val searchIntentSender = AutofillAuthActivity.createIntentSender(
+            context = this@AiposAutofillService,
+            mode = AutofillAuthActivity.MODE_PICKER,
+            entryId = -1,
+            usernameId = parsed.usernameId,
+            passwordId = parsed.passwordId,
+            confirmPasswordId = parsed.confirmPasswordId,
+            webDomain = parsed.webDomain,
+            targetPackageName = parsed.packageName,
+            prefillUsername = parsed.usernameText,
+            requestCode = REQUEST_CODE_PICKER
+        )
+
+        responseBuilder.addDataset(
+            buildAuthenticatedDataset(
+                targetIds = loginTargetIds,
+                menuPresentation = vaultMenuPresentation,
+                inlinePresentation = vaultInlinePresentation,
+                intentSender = searchIntentSender
+            )
+        )
+    }
+
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+        if (!vaultPrefs.isAutofillSavePromptEnabled()) {
+            callback.onSuccess()
+            return
+        }
+
         serviceScope.launch {
             try {
                 val saveContext = AutofillStructureParser.parseSaveContext(request.fillContexts)
@@ -268,7 +474,6 @@ class AiposAutofillService : AutofillService() {
                     packageName = saveContext.packageName
                 )
 
-                // Check if an account with the same username already exists for this domain/app
                 val matchingUserEntry = if (saveContext.username.isNotBlank()) {
                     matches.firstOrNull { it.username.equals(saveContext.username, ignoreCase = true) }
                 } else null
@@ -281,7 +486,6 @@ class AiposAutofillService : AutofillService() {
                     } catch (_: Exception) {
                         null
                     }
-                    // Identical credential already stored — silently succeed without prompting
                     if (existingDecrypted == saveContext.password) {
                         callback.onSuccess()
                         return@launch
@@ -325,23 +529,24 @@ class AiposAutofillService : AutofillService() {
     }
 
     override fun onDestroy() {
+        if (screenOffRegistered) {
+            try {
+                unregisterReceiver(screenOffReceiver)
+            } catch (_: Exception) {}
+            screenOffRegistered = false
+        }
+        AutofillSessionCache.clear()
         super.onDestroy()
         serviceScope.cancel()
     }
 
     @Suppress("DEPRECATION")
     private fun buildAuthenticatedDataset(
-        parsed: ParsedAutofillStructure,
+        targetIds: List<AutofillId>,
         menuPresentation: RemoteViews,
         inlinePresentation: InlinePresentation?,
         intentSender: android.content.IntentSender
     ): Dataset {
-        val targetIds = buildList<AutofillId> {
-            parsed.usernameId?.let { add(it) }
-            parsed.passwordId?.let { add(it) }
-            parsed.confirmPasswordId?.let { add(it) }
-        }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val presentationsBuilder = Presentations.Builder()
                 .setMenuPresentation(menuPresentation)
@@ -386,7 +591,6 @@ class AiposAutofillService : AutofillService() {
             builder.setOptionalIds(optionalIds.toTypedArray())
         }
 
-        // Enable SPA / browser save detection when all login fields disappear after submit
         if (!parsed.webDomain.isNullOrBlank()) {
             builder.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
         }
@@ -397,5 +601,6 @@ class AiposAutofillService : AutofillService() {
         private const val REQUEST_CODE_PICKER = -1001
         private const val REQUEST_CODE_SUGGEST = -1002
         private const val REQUEST_CODE_SAVE = -1003
+        private const val REQUEST_CODE_OTP_BASE = 200000
     }
 }

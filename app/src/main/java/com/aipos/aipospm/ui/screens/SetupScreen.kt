@@ -1,5 +1,9 @@
 package com.aipos.aipospm.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -23,26 +27,31 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import com.aipos.aipospm.security.ClipboardHelper
@@ -65,15 +74,22 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.aipos.aipospm.MainActivity
+import com.aipos.aipospm.data.VaultPreferencesManager
+import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.ui.theme.DangerRed
 import com.aipos.aipospm.ui.theme.SecurityGreen
 import com.aipos.aipospm.ui.theme.WarningAmber
+import com.aipos.aipospm.ui.viewmodels.ApiKeyViewModel
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
 import com.aipos.aipospm.ui.viewmodels.PasswordStrength
+import com.aipos.aipospm.ui.viewmodels.PasswordViewModel
 
 @Composable
 fun SetupScreen(
     authViewModel: AuthViewModel,
+    passwordViewModel: PasswordViewModel? = null,
+    apiKeyViewModel: ApiKeyViewModel? = null,
     canUseBiometric: Boolean,
     onSetupComplete: () -> Unit
 ) {
@@ -83,9 +99,43 @@ fun SetupScreen(
     var confirmVisible by remember { mutableStateOf(false) }
     var enableBiometric by rememberSaveable { mutableStateOf(false) }
     var generatedRecoveryKey by remember { mutableStateOf("") }
+    var restoredFromBackup by remember { mutableStateOf(false) }
+
+    // First-launch encrypted backup restore dialog state
+    var restoreUriString by rememberSaveable { mutableStateOf<String?>(null) }
+    var showRestoreDialog by remember { mutableStateOf(false) }
+    var restoreBackupPassword by remember { mutableStateOf("") }
+    var restoreBackupPasswordVisible by remember { mutableStateOf(false) }
+    var useBackupAsMaster by remember { mutableStateOf(true) }
+    var restoreNewMasterPw by remember { mutableStateOf("") }
+    var restoreConfirmMasterPw by remember { mutableStateOf("") }
+    var isRestoringBackup by remember { mutableStateOf(false) }
+    var restoreError by remember { mutableStateOf<String?>(null) }
+
     val snackbarHostState = remember { SnackbarHostState() }
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
+
+    val restoreFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {}
+            restoreUriString = uri.toString()
+            restoreBackupPassword = ""
+            restoreBackupPasswordVisible = false
+            useBackupAsMaster = true
+            restoreNewMasterPw = ""
+            restoreConfirmMasterPw = ""
+            restoreError = null
+            showRestoreDialog = true
+        }
+    }
 
     val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -266,6 +316,8 @@ fun SetupScreen(
 
                 Button(
                     onClick = {
+                        val (versionCode, _) = VaultPreferencesManager.resolveAppVersionInfo(context)
+                        VaultPreferencesManager.getInstance(context).setLastSeenVersionCode(versionCode)
                         onSetupComplete()
                     },
                     modifier = Modifier
@@ -277,7 +329,7 @@ fun SetupScreen(
                     )
                 ) {
                     Text(
-                        text = "I Have Saved The Key",
+                        text = if (restoredFromBackup) "I Have Saved The Key • Open Restored Vault" else "I Have Saved The Key",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -537,6 +589,33 @@ fun SetupScreen(
                     )
                 }
 
+                if (passwordViewModel != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = {
+                            MainActivity.setExpectingExternalActivity(true)
+                            restoreFileLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        },
+                        enabled = !uiState.isLoading && !isRestoringBackup,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Backup,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Restore from Encrypted Backup",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(24.dp))
 
                 // Trust info card
@@ -582,6 +661,190 @@ fun SetupScreen(
                 Spacer(modifier = Modifier.height(48.dp))
             }
         }
+    }
+
+    if (showRestoreDialog && passwordViewModel != null) {
+        val needsCustomMaster = !useBackupAsMaster
+        AlertDialog(
+            onDismissRequest = {
+                if (!isRestoringBackup) {
+                    showRestoreDialog = false
+                    restoreBackupPassword = ""
+                    restoreNewMasterPw = ""
+                    restoreConfirmMasterPw = ""
+                    restoreError = null
+                }
+            },
+            title = { Text("Restore Vault & Settings") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Enter your encrypted backup password to restore all entries, passkeys, categories, and backed-up app settings.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = restoreBackupPassword,
+                        onValueChange = {
+                            restoreBackupPassword = it
+                            restoreError = null
+                        },
+                        label = { Text("Backup Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (restoreBackupPasswordVisible) VisualTransformation.None
+                        else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
+                        trailingIcon = {
+                            IconButton(onClick = { restoreBackupPasswordVisible = !restoreBackupPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (restoreBackupPasswordVisible) Icons.Default.VisibilityOff
+                                    else Icons.Default.Visibility,
+                                    contentDescription = if (restoreBackupPasswordVisible) "Hide" else "Show"
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Checkbox(
+                            checked = useBackupAsMaster,
+                            onCheckedChange = { useBackupAsMaster = it },
+                            enabled = !isRestoringBackup
+                        )
+                        Text(
+                            text = "Use Backup Password as Master Password",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
+                    if (needsCustomMaster) {
+                        OutlinedTextField(
+                            value = restoreNewMasterPw,
+                            onValueChange = {
+                                restoreNewMasterPw = it
+                                restoreError = null
+                            },
+                            label = { Text("New Master Password (min 8 chars)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        OutlinedTextField(
+                            value = restoreConfirmMasterPw,
+                            onValueChange = {
+                                restoreConfirmMasterPw = it
+                                restoreError = null
+                            },
+                            label = { Text("Confirm Master Password") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    if (restoreError != null) {
+                        Text(
+                            text = restoreError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val uri = restoreUriString?.let { Uri.parse(it) } ?: return@TextButton
+                        val chosenMaster = if (needsCustomMaster) restoreNewMasterPw else restoreBackupPassword
+                        val chosenConfirm = if (needsCustomMaster) restoreConfirmMasterPw else restoreBackupPassword
+
+                        if (chosenMaster.length < AuthViewModel.MIN_MASTER_PASSWORD_LENGTH) {
+                            restoreError = if (useBackupAsMaster) {
+                                "Master password needs at least ${AuthViewModel.MIN_MASTER_PASSWORD_LENGTH} characters. Uncheck above to choose a separate Master Password."
+                            } else {
+                                "Master password must be at least ${AuthViewModel.MIN_MASTER_PASSWORD_LENGTH} characters"
+                            }
+                            return@TextButton
+                        }
+                        if (chosenMaster != chosenConfirm) {
+                            restoreError = "Master passwords do not match"
+                            return@TextButton
+                        }
+
+                        isRestoringBackup = true
+                        restoreError = null
+                        val backupPwd = restoreBackupPassword
+                        passwordViewModel.importBackup(
+                            uri = uri,
+                            password = backupPwd,
+                            onSuccess = {
+                                val restoredBiometric = MasterPasswordManager.getInstance(context).isBiometricEnabled()
+                                val finalBiometric = (restoredBiometric || enableBiometric) && canUseBiometric
+                                authViewModel.setupMasterPassword(
+                                    password = chosenMaster,
+                                    confirmPassword = chosenConfirm,
+                                    enableBiometric = finalBiometric,
+                                    onError = { setupErr ->
+                                        passwordViewModel.wipeVaultOnAbortedRestore()
+                                        isRestoringBackup = false
+                                        restoreError = setupErr
+                                    },
+                                    onSuccess = { recoveryKey ->
+                                        authViewModel.refreshSettingsFromStorage()
+                                        apiKeyViewModel?.refreshPreferencesFromStorage()
+                                        isRestoringBackup = false
+                                        showRestoreDialog = false
+                                        restoreBackupPassword = ""
+                                        restoreNewMasterPw = ""
+                                        restoreConfirmMasterPw = ""
+                                        restoredFromBackup = true
+                                        generatedRecoveryKey = recoveryKey
+                                    }
+                                )
+                            },
+                            onError = { err ->
+                                isRestoringBackup = false
+                                restoreError = err
+                            }
+                        )
+                    },
+                    enabled = !isRestoringBackup && restoreBackupPassword.isNotBlank()
+                ) {
+                    Text(if (isRestoringBackup) "Restoring..." else "Restore Vault")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showRestoreDialog = false
+                        restoreBackupPassword = ""
+                        restoreNewMasterPw = ""
+                        restoreConfirmMasterPw = ""
+                        restoreError = null
+                    },
+                    enabled = !isRestoringBackup
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

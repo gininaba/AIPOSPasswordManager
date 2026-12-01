@@ -1,6 +1,8 @@
 package com.aipos.aipospm.ui.screens
 
 import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -83,8 +85,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aipos.aipospm.MainActivity
 import com.aipos.aipospm.data.ApiKeyEntry
 import com.aipos.aipospm.data.PasswordEntry
+import com.aipos.aipospm.data.ReleaseChangelogCatalog
+import com.aipos.aipospm.data.VaultPreferencesManager
+import com.aipos.aipospm.ui.components.WhatsNewBottomSheet
 import com.aipos.aipospm.ui.theme.DangerRed
 import com.aipos.aipospm.ui.theme.SecurityGreen
 import com.aipos.aipospm.ui.theme.WarningAmber
@@ -129,6 +135,40 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+
+    // Automatic one-time post-unlock "What's New" sheet when upgraded to a newer versionCode
+    val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
+    val (currentVersionCode, currentVersionName) = remember(context) {
+        VaultPreferencesManager.resolveAppVersionInfo(context)
+    }
+    var showWhatsNewSheet by remember {
+        mutableStateOf(
+            VaultPreferencesManager.shouldShowWhatsNew(
+                lastSeenVersionCode = vaultPrefs.getLastSeenVersionCode(),
+                currentVersionCode = currentVersionCode
+            )
+        )
+    }
+
+    if (showWhatsNewSheet) {
+        WhatsNewBottomSheet(
+            currentVersionName = currentVersionName,
+            onDismiss = {
+                vaultPrefs.setLastSeenVersionCode(currentVersionCode)
+                showWhatsNewSheet = false
+            },
+            onOpenGitHubReleases = {
+                vaultPrefs.setLastSeenVersionCode(currentVersionCode)
+                showWhatsNewSheet = false
+                MainActivity.setExpectingExternalActivity(true)
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ReleaseChangelogCatalog.GITHUB_RELEASES_URL)))
+                } catch (_: Exception) {
+                    MainActivity.setExpectingExternalActivity(false)
+                }
+            }
+        )
+    }
 
     // Dynamic top bar title per tab
     val topBarTitle = when (selectedTab) {

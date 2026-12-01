@@ -94,10 +94,18 @@ import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.ui.components.bounceClick
+import com.aipos.aipospm.ui.components.dragReorderPointerInput
 import com.aipos.aipospm.ui.components.pressScale
+import com.aipos.aipospm.ui.components.rememberDragReorderState
 import com.aipos.aipospm.security.ClipboardHelper
 import androidx.compose.ui.platform.LocalContext
 
@@ -341,23 +349,85 @@ fun ApiKeyListContent(
                 }
             } else {
                 val categoryMap = remember(categories) { categories.associateBy { it.id } }
-                val favoriteCount = remember(apiKeys) { apiKeys.count { it.isFavorite } }
-                val nonFavoriteCount = apiKeys.size - favoriteCount
+                val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
+                val swipeToDeleteEnabled by vaultPrefs.swipeToDeleteEnabled.collectAsStateWithLifecycle()
+                val haptic = LocalHapticFeedback.current
+                val lazyListState = rememberLazyListState()
+
+                val isCustomReorderEnabled = sortOption == SortOption.CUSTOM && searchQuery.isEmpty()
+
+                val displayApiKeys = remember { mutableStateListOf<ApiKeyEntry>() }
+                val dragState = rememberDragReorderState(
+                    lazyListState = lazyListState,
+                    haptic = haptic,
+                    onPreviewMove = { fromIndex, toIndex ->
+                        if (fromIndex !in displayApiKeys.indices || toIndex !in displayApiKeys.indices) {
+                            false
+                        } else if (pinFavorites && displayApiKeys[fromIndex].isFavorite != displayApiKeys[toIndex].isFavorite) {
+                            false
+                        } else {
+                            val moved = displayApiKeys.removeAt(fromIndex)
+                            displayApiKeys.add(toIndex, moved)
+                            true
+                        }
+                    },
+                    onDragComplete = { startIndex, endIndex ->
+                        apiKeyViewModel.reorderApiKeys(apiKeys, startIndex, endIndex)
+                    },
+                    onDragCancel = {
+                        displayApiKeys.clear()
+                        displayApiKeys.addAll(apiKeys)
+                    }
+                )
+
+                androidx.compose.runtime.LaunchedEffect(apiKeys) {
+                    if (!dragState.isDragging) {
+                        displayApiKeys.clear()
+                        displayApiKeys.addAll(apiKeys)
+                    }
+                }
+
+                val activeList = if (displayApiKeys.isNotEmpty() || apiKeys.isEmpty()) displayApiKeys else apiKeys
+                val favoriteCount = remember(activeList.toList()) { activeList.count { it.isFavorite } }
+                val nonFavoriteCount = activeList.size - favoriteCount
                 val hasBoth = pinFavorites && favoriteCount > 0 && nonFavoriteCount > 0
 
                 LazyColumn(
+                    state = lazyListState,
+                    modifier = Modifier.dragReorderPointerInput(
+                        enabled = isCustomReorderEnabled,
+                        state = dragState
+                    ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     itemsIndexed(
-                        items = apiKeys,
+                        items = activeList,
                         key = { _, it -> it.id },
                         contentType = { _, _ -> "api_key_item" }
                     ) { index, entry ->
                         val isFirstFavorite = hasBoth && index == 0 && entry.isFavorite
-                        val isFirstNonFavorite = hasBoth && !entry.isFavorite && (index == 0 || apiKeys[index - 1].isFavorite)
+                        val isFirstNonFavorite = hasBoth && !entry.isFavorite && (index == 0 || activeList[index - 1].isFavorite)
+                        val isBeingDragged = dragState.draggingItemKey == entry.id
 
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        val canMoveUp = isCustomReorderEnabled && index > 0 &&
+                            (!pinFavorites || entry.isFavorite == activeList[index - 1].isFavorite)
+                        val canMoveDown = isCustomReorderEnabled && index < activeList.size - 1 &&
+                            (!pinFavorites || entry.isFavorite == activeList[index + 1].isFavorite)
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isBeingDragged) Modifier.zIndex(1f) else Modifier.animateItem())
+                                .graphicsLayer {
+                                    if (isBeingDragged) {
+                                        translationY = dragState.draggingItemOffset
+                                        scaleX = 1.02f
+                                        scaleY = 1.02f
+                                        shadowElevation = 12f
+                                    }
+                                }
+                        ) {
                             if (isFirstFavorite) {
                                 VaultSectionHeader(
                                     title = "Favorites",
@@ -374,66 +444,7 @@ fun ApiKeyListContent(
                                 )
                             }
 
-                            @Suppress("DEPRECATION")
-                            val dismissState = rememberSwipeToDismissBoxState(
-                                positionalThreshold = { distance -> distance * 0.5f },
-                                confirmValueChange = { dismissValue ->
-                                    if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
-                                        apiKeyViewModel.deleteApiKey(entry)
-                                        scope.launch {
-                                            val result = snackbarHostState.showSnackbar(
-                                                message = "API key '${entry.serviceName}' deleted",
-                                                actionLabel = "Undo"
-                                            )
-                                            if (result == SnackbarResult.ActionPerformed) {
-                                                apiKeyViewModel.restoreApiKey(entry)
-                                            }
-                                        }
-                                        true
-                                    } else false
-                                }
-                            )
-
-                            SwipeToDismissBox(
-                                state = dismissState,
-                                modifier = Modifier.animateItem(),
-                                backgroundContent = {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(
-                                                Brush.horizontalGradient(
-                                                    colors = listOf(
-                                                        Color.Transparent,
-                                                        DangerRed.copy(alpha = 0.15f)
-                                                    )
-                                                )
-                                            ),
-                                        contentAlignment = Alignment.CenterEnd
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Delete,
-                                            contentDescription = "Delete",
-                                            tint = DangerRed,
-                                            modifier = Modifier
-                                                .padding(end = 16.dp)
-                                                .size(24.dp)
-                                        )
-                                    }
-                                },
-                                enableDismissFromStartToEnd = false,
-                                enableDismissFromEndToStart = true
-                            ) {
-                                val isCustomReorderEnabled = sortOption == SortOption.CUSTOM &&
-                                    searchQuery.isEmpty()
-
-                                val canMoveUp = isCustomReorderEnabled && index > 0 &&
-                                    (!pinFavorites || entry.isFavorite == apiKeys[index - 1].isFavorite)
-
-                                val canMoveDown = isCustomReorderEnabled && index < apiKeys.size - 1 &&
-                                    (!pinFavorites || entry.isFavorite == apiKeys[index + 1].isFavorite)
-
+                            val cardContent: @Composable () -> Unit = {
                                 ApiKeyCard(
                                     entry = entry,
                                     categoryName = categoryMap[entry.categoryId]?.name,
@@ -446,12 +457,69 @@ fun ApiKeyListContent(
                                         }
                                     },
                                     onMoveUp = if (canMoveUp) {
-                                        { apiKeyViewModel.moveApiKey(apiKeys, index, -1) }
+                                        { apiKeyViewModel.moveApiKey(activeList.toList(), index, -1) }
                                     } else null,
                                     onMoveDown = if (canMoveDown) {
-                                        { apiKeyViewModel.moveApiKey(apiKeys, index, 1) }
+                                        { apiKeyViewModel.moveApiKey(activeList.toList(), index, 1) }
                                     } else null
                                 )
+                            }
+
+                            if (swipeToDeleteEnabled) {
+                                @Suppress("DEPRECATION")
+                                val dismissState = rememberSwipeToDismissBoxState(
+                                    positionalThreshold = { distance -> distance * 0.5f },
+                                    confirmValueChange = { dismissValue ->
+                                        if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
+                                            apiKeyViewModel.deleteApiKey(entry)
+                                            scope.launch {
+                                                val result = snackbarHostState.showSnackbar(
+                                                    message = "API key '${entry.serviceName}' deleted",
+                                                    actionLabel = "Undo"
+                                                )
+                                                if (result == SnackbarResult.ActionPerformed) {
+                                                    apiKeyViewModel.restoreApiKey(entry)
+                                                }
+                                            }
+                                            true
+                                        } else false
+                                    }
+                                )
+
+                                SwipeToDismissBox(
+                                    state = dismissState,
+                                    backgroundContent = {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(
+                                                            Color.Transparent,
+                                                            DangerRed.copy(alpha = 0.15f)
+                                                        )
+                                                    )
+                                                ),
+                                            contentAlignment = Alignment.CenterEnd
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Delete,
+                                                contentDescription = "Delete",
+                                                tint = DangerRed,
+                                                modifier = Modifier
+                                                    .padding(end = 16.dp)
+                                                    .size(24.dp)
+                                            )
+                                        }
+                                    },
+                                    enableDismissFromStartToEnd = false,
+                                    enableDismissFromEndToStart = !dragState.isDragging
+                                ) {
+                                    cardContent()
+                                }
+                            } else {
+                                cardContent()
                             }
                         }
                     }

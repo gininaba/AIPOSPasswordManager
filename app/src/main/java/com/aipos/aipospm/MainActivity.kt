@@ -12,6 +12,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
+import com.aipos.aipospm.autofill.AutofillSessionCache
 import com.aipos.aipospm.navigation.NavGraph
 import com.aipos.aipospm.navigation.Screen
 import com.aipos.aipospm.security.BiometricHelper
@@ -43,6 +44,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun lockVault() {
+        AutofillSessionCache.clear()
         authViewModel.lock()
         passwordViewModel.clearDecryptionCache()
         passwordViewModel.clearSelection()

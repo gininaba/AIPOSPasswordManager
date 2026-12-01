@@ -1,5 +1,6 @@
 package com.aipos.aipospm.security
 
+import android.content.Context
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -14,8 +15,8 @@ class BiometricHelper {
     /**
      * Check if biometric authentication is available on the device.
      */
-    fun canAuthenticate(activity: FragmentActivity): Boolean {
-        val biometricManager = BiometricManager.from(activity)
+    fun canAuthenticate(context: Context): Boolean {
+        val biometricManager = BiometricManager.from(context)
         return biometricManager.canAuthenticate(
             BiometricManager.Authenticators.BIOMETRIC_STRONG
         ) == BiometricManager.BIOMETRIC_SUCCESS

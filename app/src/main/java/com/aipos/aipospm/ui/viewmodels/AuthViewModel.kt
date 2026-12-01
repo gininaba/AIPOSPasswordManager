@@ -57,34 +57,48 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         password: String,
         confirmPassword: String,
         enableBiometric: Boolean = false,
+        onError: (String) -> Unit = {},
         onSuccess: (recoveryKey: String) -> Unit = {}
     ) {
-        if (_uiState.value.isLoading) return
+        if (_uiState.value.isLoading) {
+            onError("Setup already in progress")
+            return
+        }
         if (password != confirmPassword) {
-            _uiState.value = _uiState.value.copy(error = "Passwords do not match")
+            val msg = "Passwords do not match"
+            _uiState.value = _uiState.value.copy(error = msg)
+            onError(msg)
             return
         }
         if (password.length < MIN_MASTER_PASSWORD_LENGTH) {
-            _uiState.value = _uiState.value.copy(error = "Password must be at least $MIN_MASTER_PASSWORD_LENGTH characters")
+            val msg = "Password must be at least $MIN_MASTER_PASSWORD_LENGTH characters"
+            _uiState.value = _uiState.value.copy(error = msg)
+            onError(msg)
             return
         }
         _uiState.value = _uiState.value.copy(isLoading = true, error = null)
         viewModelScope.launch {
-            val recoveryKey = withContext(Dispatchers.Default) {
-                masterPasswordManager.setMasterPassword(password)
-                if (enableBiometric) {
-                    masterPasswordManager.setBiometricEnabled(true)
+            try {
+                val recoveryKey = withContext(Dispatchers.Default) {
+                    masterPasswordManager.setMasterPassword(password)
+                    if (enableBiometric) {
+                        masterPasswordManager.setBiometricEnabled(true)
+                    }
+                    masterPasswordManager.generateRecoveryKey()
                 }
-                masterPasswordManager.generateRecoveryKey()
+                _uiState.value = _uiState.value.copy(
+                    isLoading = false,
+                    isMasterPasswordSet = true,
+                    isAuthenticated = true,
+                    isBiometricEnabled = if (enableBiometric) true else _uiState.value.isBiometricEnabled,
+                    error = null
+                )
+                onSuccess(recoveryKey)
+            } catch (e: Exception) {
+                val msg = e.message ?: "Failed to initialize master password"
+                _uiState.value = _uiState.value.copy(isLoading = false, error = msg)
+                onError(msg)
             }
-            _uiState.value = _uiState.value.copy(
-                isLoading = false,
-                isMasterPasswordSet = true,
-                isAuthenticated = true,
-                isBiometricEnabled = if (enableBiometric) true else _uiState.value.isBiometricEnabled,
-                error = null
-            )
-            onSuccess(recoveryKey)
         }
     }
 
@@ -227,6 +241,15 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun setScreenSecurity(enabled: Boolean) {
         masterPasswordManager.setScreenSecurityEnabled(enabled)
         _uiState.value = _uiState.value.copy(isScreenSecurityEnabled = enabled)
+    }
+
+    fun refreshSettingsFromStorage() {
+        _uiState.value = _uiState.value.copy(
+            isMasterPasswordSet = masterPasswordManager.isMasterPasswordSet(),
+            isBiometricEnabled = masterPasswordManager.isBiometricEnabled(),
+            autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
+            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
+        )
     }
 
     fun clearError() {

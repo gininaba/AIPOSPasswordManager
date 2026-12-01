@@ -2,6 +2,10 @@ package com.aipos.aipospm.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class SortOption(val displayName: String) {
     NAME_ASC("Name (A–Z)"),
@@ -13,11 +17,21 @@ enum class SortOption(val displayName: String) {
 }
 
 /**
- * Manages user sorting preferences and display configurations.
+ * Manages user sorting preferences, UX toggles, and upgrade-notice tracking.
  */
 class VaultPreferencesManager(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _swipeToDeleteEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_SWIPE_TO_DELETE_ENABLED, DEFAULT_SWIPE_TO_DELETE_ENABLED)
+    )
+    val swipeToDeleteEnabled: StateFlow<Boolean> = _swipeToDeleteEnabled.asStateFlow()
+
+    private val _autofillSavePromptEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_AUTOFILL_SAVE_PROMPT_ENABLED, DEFAULT_AUTOFILL_SAVE_PROMPT_ENABLED)
+    )
+    val autofillSavePromptEnabled: StateFlow<Boolean> = _autofillSavePromptEnabled.asStateFlow()
 
     companion object {
         private const val PREFS_NAME = "aipos_vault_prefs"
@@ -26,6 +40,12 @@ class VaultPreferencesManager(context: Context) {
         private const val KEY_PASSWORD_PIN_FAVORITES = "password_pin_favorites"
         private const val KEY_API_KEY_PIN_FAVORITES = "api_key_pin_favorites"
         private const val KEY_HAS_SEEDED_CATEGORY_PRESETS = "has_seeded_category_presets"
+        private const val KEY_SWIPE_TO_DELETE_ENABLED = "swipe_to_delete_enabled"
+        private const val KEY_AUTOFILL_SAVE_PROMPT_ENABLED = "autofill_save_prompt_enabled"
+        private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
+
+        const val DEFAULT_SWIPE_TO_DELETE_ENABLED = false
+        const val DEFAULT_AUTOFILL_SAVE_PROMPT_ENABLED = true
 
         @Volatile
         private var instance: VaultPreferencesManager? = null
@@ -33,6 +53,37 @@ class VaultPreferencesManager(context: Context) {
         fun getInstance(context: Context): VaultPreferencesManager {
             return instance ?: synchronized(this) {
                 instance ?: VaultPreferencesManager(context.applicationContext).also { instance = it }
+            }
+        }
+
+        /**
+         * Returns true when an existing vault has been upgraded to a newer versionCode
+         * than the last acknowledged release notes version.
+         */
+        fun shouldShowWhatsNew(lastSeenVersionCode: Int, currentVersionCode: Int): Boolean {
+            return currentVersionCode > 0 && lastSeenVersionCode < currentVersionCode
+        }
+
+        /**
+         * Safely resolves the installed app's (versionCode, versionName) pair.
+         */
+        fun resolveAppVersionInfo(
+            context: Context,
+            fallbackVersionCode: Int = 14,
+            fallbackVersionName: String = "1.7.0-beta.3"
+        ): Pair<Int, String> {
+            return try {
+                val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    pkgInfo.longVersionCode.toInt()
+                } else {
+                    @Suppress("DEPRECATION")
+                    pkgInfo.versionCode
+                }
+                val name = pkgInfo.versionName?.takeIf { it.isNotBlank() } ?: fallbackVersionName
+                code to name
+            } catch (_: Exception) {
+                fallbackVersionCode to fallbackVersionName
             }
         }
     }
@@ -85,5 +136,31 @@ class VaultPreferencesManager(context: Context) {
 
     fun setHasSeededCategoryPresets(seeded: Boolean) {
         prefs.edit().putBoolean(KEY_HAS_SEEDED_CATEGORY_PRESETS, seeded).apply()
+    }
+
+    fun isSwipeToDeleteEnabled(): Boolean {
+        return prefs.getBoolean(KEY_SWIPE_TO_DELETE_ENABLED, DEFAULT_SWIPE_TO_DELETE_ENABLED)
+    }
+
+    fun setSwipeToDeleteEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SWIPE_TO_DELETE_ENABLED, enabled).apply()
+        _swipeToDeleteEnabled.value = enabled
+    }
+
+    fun isAutofillSavePromptEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTOFILL_SAVE_PROMPT_ENABLED, DEFAULT_AUTOFILL_SAVE_PROMPT_ENABLED)
+    }
+
+    fun setAutofillSavePromptEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTOFILL_SAVE_PROMPT_ENABLED, enabled).apply()
+        _autofillSavePromptEnabled.value = enabled
+    }
+
+    fun getLastSeenVersionCode(): Int {
+        return prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, -1)
+    }
+
+    fun setLastSeenVersionCode(versionCode: Int) {
+        prefs.edit().putInt(KEY_LAST_SEEN_VERSION_CODE, versionCode).apply()
     }
 }

@@ -79,6 +79,26 @@ object InlinePresentationHelper {
     }
 
     @SuppressLint("RestrictedApi")
+    fun createTotpChip(
+        context: Context,
+        spec: InlinePresentationSpec,
+        title: String,
+        subtitle: String?,
+        requestCodeOffset: Int
+    ): InlinePresentation? {
+        return buildChip(
+            context = context,
+            spec = spec,
+            title = title,
+            subtitle = subtitle,
+            iconRes = R.drawable.ic_autofill_shield,
+            contentDescription = if (!subtitle.isNullOrBlank()) "$title, $subtitle" else title,
+            isPinned = false,
+            requestCodeOffset = requestCodeOffset
+        )
+    }
+
+    @SuppressLint("RestrictedApi")
     fun createVaultActionChip(
         context: Context,
         spec: InlinePresentationSpec,

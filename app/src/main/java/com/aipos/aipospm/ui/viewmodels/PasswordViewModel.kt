@@ -15,8 +15,10 @@ import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.data.SortOption
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.BackupManager
+import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.EncryptedVaultException
+import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.PasswordBreachChecker
 import com.aipos.aipospm.security.VaultImportParser
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +45,20 @@ data class BackupPayload(
     val categories: List<CategoryBackup>?,
     val passwords: List<PasswordBackup>?,
     val apiKeys: List<ApiKeyBackup>?,
-    val passkeys: List<PasskeyBackup>? = null
+    val passkeys: List<PasskeyBackup>? = null,
+    val appSettings: AppSettingsBackup? = null
+)
+
+data class AppSettingsBackup(
+    val autoLockTimeout: Int? = null,
+    val screenSecurityEnabled: Boolean? = null,
+    val biometricEnabled: Boolean? = null,
+    val passwordSortOption: String? = null,
+    val passwordPinFavorites: Boolean? = null,
+    val apiKeySortOption: String? = null,
+    val apiKeyPinFavorites: Boolean? = null,
+    val swipeToDeleteEnabled: Boolean? = null,
+    val autofillSavePromptEnabled: Boolean? = null
 )
 
 data class CategoryBackup(
@@ -311,6 +326,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         vaultPrefs.setPasswordPinFavorites(pin)
     }
 
+    fun refreshPreferencesFromStorage() {
+        _sortOption.value = vaultPrefs.getPasswordSortOption()
+        _pinFavorites.value = vaultPrefs.getPasswordPinFavorites()
+    }
+
     fun reorderPasswords(items: List<PasswordEntry>, fromIndex: Int, toIndex: Int) {
         if (fromIndex == toIndex || fromIndex !in items.indices || toIndex !in items.indices) return
         val reordered = items.toMutableList()
@@ -471,6 +491,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     fun exportBackup(
         uri: Uri,
         password: String,
+        includeAppSettings: Boolean = true,
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -570,12 +591,28 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 // Step 3: Serialize, PBKDF2-encrypt, and write to file.
                 // This is CPU + I/O heavy — run on Dispatchers.IO.
                 withContext(Dispatchers.IO) {
+                    val settingsBackup = if (includeAppSettings) {
+                        val masterMgr = MasterPasswordManager.getInstance(getApplication())
+                        AppSettingsBackup(
+                            autoLockTimeout = masterMgr.getAutoLockTimeout(),
+                            screenSecurityEnabled = masterMgr.isScreenSecurityEnabled(),
+                            biometricEnabled = masterMgr.isBiometricEnabled(),
+                            passwordSortOption = vaultPrefs.getPasswordSortOption().name,
+                            passwordPinFavorites = vaultPrefs.getPasswordPinFavorites(),
+                            apiKeySortOption = vaultPrefs.getApiKeySortOption().name,
+                            apiKeyPinFavorites = vaultPrefs.getApiKeyPinFavorites(),
+                            swipeToDeleteEnabled = vaultPrefs.isSwipeToDeleteEnabled(),
+                            autofillSavePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled()
+                        )
+                    } else null
+
                     val payload = BackupPayload(
-                        version = 7,
+                        version = 8,
                         categories = bundle.categories,
                         passwords = bundle.passwords,
                         apiKeys = bundle.apiKeys,
-                        passkeys = bundle.passkeys
+                        passkeys = bundle.passkeys,
+                        appSettings = settingsBackup
                     )
                     val payloadJson = gson.toJson(payload)
                     val encryptedBackup = backupManager.encryptBackup(payloadJson, password)
@@ -772,10 +809,58 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
+                // Restore backed-up app settings if present (Backup v8+)
+                payload.appSettings?.let { settings ->
+                    val app = getApplication<Application>()
+                    val masterMgr = MasterPasswordManager.getInstance(app)
+                    val validTimeouts = setOf(-1, 0, 1, 5, 10)
+                    settings.autoLockTimeout?.takeIf { it in validTimeouts }?.let {
+                        masterMgr.setAutoLockTimeout(it)
+                    }
+                    settings.screenSecurityEnabled?.let { masterMgr.setScreenSecurityEnabled(it) }
+                    settings.biometricEnabled?.let { wantBio ->
+                        val canBio = BiometricHelper().canAuthenticate(app)
+                        masterMgr.setBiometricEnabled(wantBio && canBio)
+                    }
+                    settings.passwordSortOption?.let { sortName ->
+                        runCatching { SortOption.valueOf(sortName) }.getOrNull()?.let {
+                            vaultPrefs.setPasswordSortOption(it)
+                        }
+                    }
+                    settings.passwordPinFavorites?.let { vaultPrefs.setPasswordPinFavorites(it) }
+                    settings.apiKeySortOption?.let { sortName ->
+                        runCatching { SortOption.valueOf(sortName) }.getOrNull()?.let {
+                            vaultPrefs.setApiKeySortOption(it)
+                        }
+                    }
+                    settings.apiKeyPinFavorites?.let { vaultPrefs.setApiKeyPinFavorites(it) }
+                    settings.swipeToDeleteEnabled?.let { vaultPrefs.setSwipeToDeleteEnabled(it) }
+                    settings.autofillSavePromptEnabled?.let { vaultPrefs.setAutofillSavePromptEnabled(it) }
+                    refreshPreferencesFromStorage()
+                }
+
                 clearDecryptionCache()
                 onSuccess()
             } catch (e: Exception) {
                 onError(e.message ?: "Failed to decrypt or restore backup")
+            }
+        }
+    }
+
+    /**
+     * Rolls back restored database rows if first-launch Master Password initialization fails,
+     * ensuring restored credentials never remain in storage without a Master Password.
+     */
+    fun wipeVaultOnAbortedRestore() {
+        viewModelScope.launch(Dispatchers.IO) {
+            clearDecryptionCache()
+            runCatching {
+                db.withTransaction {
+                    db.passwordDao().clearTable()
+                    db.apiKeyDao().clearTable()
+                    db.passkeyDao().clearTable()
+                    db.categoryDao().clearTable()
+                }
             }
         }
     }
