@@ -44,6 +44,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun lockVault() {
+        setExpectingExternalActivity(false)
         AutofillSessionCache.clear()
         authViewModel.lock()
         passwordViewModel.clearDecryptionCache()
@@ -164,11 +165,13 @@ class MainActivity : FragmentActivity() {
             externalActivityLaunchTime = if (expecting) monotonicNowMs() else 0L
         }
 
+        internal const val EXTERNAL_ACTIVITY_GRACE_MS = 2 * 60 * 1000L
+
         fun consumeExternalActivitySuppression(): Boolean {
             if (!isExpectingExternalActivity) return false
             val now = monotonicNowMs()
-            // Allow up to 10 minutes for user to complete file picker / system dialog flow
-            val valid = (now - externalActivityLaunchTime) in 0L until (10 * 60 * 1000L)
+            // Allow up to 2 minutes for user to complete an in-flow file picker or system settings toggle
+            val valid = (now - externalActivityLaunchTime) in 0L until EXTERNAL_ACTIVITY_GRACE_MS
             isExpectingExternalActivity = false
             externalActivityLaunchTime = 0L
             return valid

@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.rememberReducedMotion
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
 
 @Composable
@@ -92,17 +94,23 @@ fun AuthScreen(
     var showSuccess by remember { mutableStateOf(false) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
 
-    // Subtle pulse animation on the lock icon
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "lockPulse"
-    )
+    // Subtle pulse animation on the lock icon (automatically disabled when reduced motion is active)
+    val reducedMotion = rememberReducedMotion()
+    val scale = if (reducedMotion) {
+        1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1500),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "lockPulse"
+        )
+        animated
+    }
 
     LaunchedEffect(uiState.isAuthenticated) {
         if (uiState.isAuthenticated) {
@@ -123,17 +131,22 @@ fun AuthScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(
+        AdaptiveCenteredBox(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 32.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .imePadding(),
+            maxWidth = 480.dp,
+            contentAlignment = Alignment.Center
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
             // Animated lock/shield icon with gradient backdrop
             Box(
                 contentAlignment = Alignment.Center,
@@ -202,12 +215,12 @@ fun AuthScreen(
 
             Spacer(modifier = Modifier.height(36.dp))
 
-            // Input area card
+            // Input area card — solid M3 tonal surface
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                 )
             ) {
                 Column(
@@ -325,6 +338,7 @@ fun AuthScreen(
                     textAlign = TextAlign.Center
                 )
             }
+        }
         }
     }
 

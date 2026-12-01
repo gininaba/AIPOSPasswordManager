@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.PrimaryTabRow
@@ -51,6 +52,7 @@ import androidx.compose.material3.Tab
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aipos.aipospm.data.Category
 import com.aipos.aipospm.data.CategoryType
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import com.aipos.aipospm.ui.viewmodels.CategoryViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -160,7 +162,10 @@ fun CategoryManagerScreen(
         )
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Manage Categories", fontWeight = FontWeight.Bold) },
@@ -178,20 +183,26 @@ fun CategoryManagerScreen(
                         )
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         }
     ) { padding ->
-        Column(
+        AdaptiveCenteredBox(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding()
-                .padding(horizontal = 16.dp)
+                .imePadding(),
+            maxWidth = 640.dp
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+            ) {
             Spacer(modifier = Modifier.height(8.dp))
 
             PrimaryTabRow(
@@ -335,6 +346,7 @@ fun CategoryManagerScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

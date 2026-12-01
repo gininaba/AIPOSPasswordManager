@@ -1,6 +1,5 @@
 package com.aipos.aipospm.ui.screens
 
-import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
@@ -47,7 +46,14 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VpnKey
+import androidx.compose.material.icons.outlined.Password
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.VpnKey
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import com.aipos.aipospm.ui.components.VaultIconRegistry
+import com.aipos.aipospm.ui.theme.semanticColors
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,8 +84,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -160,11 +164,12 @@ fun HomeScreen(
             onOpenGitHubReleases = {
                 vaultPrefs.setLastSeenVersionCode(currentVersionCode)
                 showWhatsNewSheet = false
-                MainActivity.setExpectingExternalActivity(true)
                 try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ReleaseChangelogCatalog.GITHUB_RELEASES_URL)))
                 } catch (_: Exception) {
-                    MainActivity.setExpectingExternalActivity(false)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("No browser found to open link")
+                    }
                 }
             }
         )
@@ -182,7 +187,10 @@ fun HomeScreen(
         else -> null
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -207,19 +215,26 @@ fun HomeScreen(
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         bottomBar = {
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Shield, contentDescription = "Home") },
+                    icon = {
+                        Icon(
+                            imageVector = if (selectedTab == 0) Icons.Default.Shield else Icons.Outlined.Shield,
+                            contentDescription = "Home"
+                        )
+                    },
                     label = { Text("Home") }
                 )
                 NavigationBarItem(
@@ -229,13 +244,23 @@ fun HomeScreen(
                         passwordViewModel.setShowReusedOnlyFilter(false)
                         selectedTab = 1
                     },
-                    icon = { Icon(Icons.Default.Password, contentDescription = "Passwords") },
+                    icon = {
+                        Icon(
+                            imageVector = if (selectedTab == 1) Icons.Default.Password else Icons.Outlined.Password,
+                            contentDescription = "Passwords"
+                        )
+                    },
                     label = { Text("Passwords") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Default.VpnKey, contentDescription = "API Keys") },
+                    icon = {
+                        Icon(
+                            imageVector = if (selectedTab == 2) Icons.Default.VpnKey else Icons.Outlined.VpnKey,
+                            contentDescription = "API Keys"
+                        )
+                    },
                     label = { Text("API Keys") }
                 )
             }
@@ -411,13 +436,14 @@ private fun DashboardContent(
         else -> "All local credentials and API keys are fully encrypted and secure."
     }
 
+    val semantic = MaterialTheme.semanticColors
     val ringColor = when {
         totalEntries == 0 -> MaterialTheme.colorScheme.primary
-        isCompromised -> DangerRed
-        isReused -> WarningAmber
-        score == 100 -> SecurityGreen
-        score >= 70 -> WarningAmber
-        else -> DangerRed
+        isCompromised -> semantic.danger
+        isReused -> semantic.warning
+        score == 100 -> semantic.success
+        score >= 70 -> semantic.warning
+        else -> semantic.danger
     }
 
     // Entrance animation state
@@ -433,49 +459,27 @@ private fun DashboardContent(
         list
     }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Vault Health Card
-        item {
-            AnimatedVisibility(
-                visible = isVisible,
-                enter = fadeIn(tween(400)) + slideInVertically(tween(400)) { -40 }
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateContentSize()
-                        .bounceClick { onNavigateToPasswords() },
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    ),
-                    border = BorderStroke(
-                        width = 1.dp,
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                ringColor.copy(alpha = 0.4f),
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                            )
-                        )
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    AdaptiveCenteredBox(modifier = modifier, maxWidth = 840.dp) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Vault Health Card — clean M3 tonal surface without stacked border + gradient + shadow
+            item(key = "vault_health", contentType = "vault_health") {
+                AnimatedVisibility(
+                    visible = isVisible,
+                    enter = fadeIn(tween(350)) + slideInVertically(tween(350)) { -24 }
                 ) {
-                    Box(
+                    Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        ringColor.copy(alpha = 0.08f),
-                                        Color.Transparent
-                                    ),
-                                    radius = 500f
-                                )
-                            )
+                            .animateContentSize()
+                            .bounceClick { onNavigateToPasswords() },
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        )
                     ) {
                         Row(
                             modifier = Modifier
@@ -489,9 +493,9 @@ private fun DashboardContent(
                                 totalEntries = totalEntries,
                                 modifier = Modifier.size(76.dp)
                             )
-                            
+
                             Spacer(modifier = Modifier.width(16.dp))
-                            
+
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(
@@ -519,7 +523,6 @@ private fun DashboardContent(
                     }
                 }
             }
-        }
 
         // Summary Cards Grid
         item {
@@ -697,7 +700,11 @@ private fun DashboardContent(
                 }
             }
 
-            items(favoritesList, key = { if (it.isPassword) "pwd_${it.id}" else "key_${it.id}" }) { item ->
+            items(
+                items = favoritesList,
+                key = { if (it.isPassword) "pwd_${it.id}" else "key_${it.id}" },
+                contentType = { "favorite_item" }
+            ) { item ->
                 FavoriteItemCard(
                     item = item,
                     onClick = {
@@ -721,16 +728,16 @@ private fun DashboardContent(
 
         // Empty state
         if (passwordCount == 0 && apiKeyCount == 0) {
-            item {
+            item(key = "empty_vault", contentType = "empty_vault") {
                 AnimatedVisibility(
                     visible = isVisible,
-                    enter = fadeIn(tween(600, delayMillis = 200))
+                    enter = fadeIn(tween(500, delayMillis = 150))
                 ) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         )
                     ) {
                         Column(
@@ -739,21 +746,18 @@ private fun DashboardContent(
                                 .padding(32.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            // Large shield icon with gradient backdrop
                             Box(
                                 modifier = Modifier
-                                    .size(88.dp)
+                                    .size(80.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-                                    ),
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Shield,
                                     contentDescription = null,
-                                    modifier = Modifier.size(48.dp),
-                                    tint = MaterialTheme.colorScheme.primary
+                                    modifier = Modifier.size(40.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                             }
                             Spacer(modifier = Modifier.height(20.dp))
@@ -774,6 +778,7 @@ private fun DashboardContent(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -851,11 +856,10 @@ private fun SummaryCard(
         modifier = modifier
             .animateContentSize()
             .bounceClick(onClick),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = containerColor.copy(alpha = 0.08f)
-        ),
-        border = BorderStroke(1.dp, containerColor.copy(alpha = 0.15f))
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
     ) {
         Column(
             modifier = Modifier
@@ -869,9 +873,9 @@ private fun SummaryCard(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(containerColor.copy(alpha = 0.12f)),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(containerColor.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -881,33 +885,37 @@ private fun SummaryCard(
                         tint = containerColor
                     )
                 }
-                
+
                 val addBtnInteractionSource = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = onAddClick,
                     interactionSource = addBtnInteractionSource,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(containerColor.copy(alpha = 0.15f))
-                        .pressScale(addBtnInteractionSource)
+                    modifier = Modifier.pressScale(addBtnInteractionSource)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add $title",
-                        modifier = Modifier.size(16.dp),
-                        tint = containerColor
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(containerColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add $title",
+                            modifier = Modifier.size(18.dp),
+                            tint = containerColor
+                        )
+                    }
                 }
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = count.toString(),
                 style = MaterialTheme.typography.displaySmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
@@ -926,30 +934,25 @@ private fun FavoriteItemCard(
     modifier: Modifier = Modifier
 ) {
     Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .bounceClick(onClick),
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             val customIcon = VaultIconRegistry.getIcon(item.icon)
             val icon = customIcon ?: if (item.isPassword) Icons.Default.Shield else Icons.Default.VpnKey
             val iconColor = if (item.isPassword) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-            val iconBg = iconColor.copy(alpha = 0.1f)
+            val iconBg = if (item.isPassword) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
+            val iconTint = if (item.isPassword) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
 
-            // Left color accent bar
             Box(
                 modifier = Modifier
                     .width(3.dp)
@@ -959,24 +962,24 @@ private fun FavoriteItemCard(
             )
 
             Spacer(modifier = Modifier.width(10.dp))
-            
+
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = iconColor,
+                    tint = iconTint,
                     modifier = Modifier.size(20.dp)
                 )
             }
-            
+
             Spacer(modifier = Modifier.width(12.dp))
-            
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
@@ -993,19 +996,19 @@ private fun FavoriteItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            
+
             IconButton(onClick = onCopy) {
                 Icon(
                     imageVector = Icons.Default.ContentCopy,
                     contentDescription = "Copy",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)
                 )
             }
-            
+
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = "View details",
+                contentDescription = null,
                 tint = MaterialTheme.colorScheme.outlineVariant,
                 modifier = Modifier.size(16.dp)
             )
@@ -1013,6 +1016,7 @@ private fun FavoriteItemCard(
     }
 }
 
+@Immutable
 sealed interface FavoriteItem {
     val id: Int
     val title: String

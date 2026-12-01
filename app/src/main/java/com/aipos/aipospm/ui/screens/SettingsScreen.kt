@@ -25,10 +25,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdateAlt
@@ -43,12 +47,16 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -56,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -83,10 +92,18 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aipos.aipospm.data.AppThemeMode
 import com.aipos.aipospm.data.ReleaseChangelogCatalog
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.ClipboardHelper
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.SettingsGroupDivider
+import com.aipos.aipospm.ui.components.SettingsNavigationRow
+import com.aipos.aipospm.ui.components.SettingsSectionGroup
+import com.aipos.aipospm.ui.components.SettingsSectionHeader
+import com.aipos.aipospm.ui.components.SettingsSwitchRow
 import com.aipos.aipospm.ui.components.WhatsNewBottomSheet
+import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.theme.DangerRed
 import com.aipos.aipospm.ui.theme.SecurityGreen
 import com.aipos.aipospm.ui.theme.WarningAmber
@@ -123,6 +140,8 @@ fun SettingsScreen(
     val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
     val swipeToDeleteEnabled by vaultPrefs.swipeToDeleteEnabled.collectAsStateWithLifecycle()
     val autofillSavePromptEnabled by vaultPrefs.autofillSavePromptEnabled.collectAsStateWithLifecycle()
+    val themeMode by vaultPrefs.themeMode.collectAsStateWithLifecycle()
+    val dynamicColorEnabled by vaultPrefs.dynamicColorEnabled.collectAsStateWithLifecycle()
     var showWhatsNewSheet by remember { mutableStateOf(false) }
 
     fun checkPasskeyProviderEnabled(): Boolean {
@@ -466,7 +485,7 @@ fun SettingsScreen(
                         trailingIcon = {
                             IconButton(onClick = { backupPasswordToEnterVisible = !backupPasswordToEnterVisible }) {
                                 Icon(
-                                    imageVector = if (backupPasswordToEnterVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    imageVector = if (backupPasswordToEnterVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                     contentDescription = if (backupPasswordToEnterVisible) "Hide password" else "Show password"
                                 )
                             }
@@ -526,7 +545,11 @@ fun SettingsScreen(
         )
     }
 
+    val semantic = MaterialTheme.semanticColors
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Settings", fontWeight = FontWeight.Bold) },
@@ -535,994 +558,651 @@ fun SettingsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(
+        AdaptiveCenteredBox(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+                .imePadding(),
+            maxWidth = 640.dp
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Security Section
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 8.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Security,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Security",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+                // Appearance Section (Material 3 Theme & Material You Dynamic Color)
+                SettingsSectionHeader(title = "Appearance", icon = Icons.Default.Palette)
+                SettingsSectionGroup {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Text(
+                            text = "Theme",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Follow device appearance or lock Light / Dark mode",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        val modes = AppThemeMode.entries
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            modes.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = themeMode == mode,
+                                    onClick = { vaultPrefs.setThemeMode(mode) },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = modes.size
+                                    )
+                                ) {
+                                    Text(mode.displayName)
+                                }
+                            }
+                        }
+                    }
 
-            if (canUseBiometric) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    )
-                ) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            title = "Dynamic Color (Material You)",
+                            subtitle = "Adapt app accents from your device wallpaper, or turn off for AIPOS Teal & Obsidian",
+                            checked = dynamicColorEnabled,
+                            onCheckedChange = { vaultPrefs.setDynamicColorEnabled(it) }
+                        )
+                    }
+                }
+
+                // Security Section
+                SettingsSectionHeader(title = "Security", icon = Icons.Default.Security)
+
+                var timeoutMenuExpanded by remember { mutableStateOf(false) }
+                val timeoutOptions = listOf(
+                    Pair("Immediately", 0),
+                    Pair("1 Minute", 1),
+                    Pair("5 Minutes", 5),
+                    Pair("10 Minutes", 10),
+                    Pair("Never", -1)
+                )
+                val currentTimeoutLabel = timeoutOptions.firstOrNull { it.second == authState.autoLockTimeout }?.first ?: "Never"
+                val supportsPasskeys = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+
+                SettingsSectionGroup {
+                    if (canUseBiometric) {
+                        SettingsSwitchRow(
+                            title = "Biometric Unlock",
+                            subtitle = "Use fingerprint or face to unlock the vault",
+                            checked = isBiometricEnabled,
+                            onCheckedChange = { authViewModel.setBiometricEnabled(it) }
+                        )
+                        SettingsGroupDivider()
+                    }
+
+                    // Auto-Lock Timeout row
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .clickable { timeoutMenuExpanded = true }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Biometric Unlock",
+                                text = "Auto-Lock Timeout",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "Use fingerprint or face to unlock the app",
+                                text = "Lock app after backgrounding",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Switch(
-                            checked = isBiometricEnabled,
-                            onCheckedChange = { authViewModel.setBiometricEnabled(it) }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            // Auto lock timeout
-            var timeoutMenuExpanded by remember { mutableStateOf(false) }
-            val timeoutOptions = listOf(
-                Pair("Immediately", 0),
-                Pair("1 Minute", 1),
-                Pair("5 Minutes", 5),
-                Pair("10 Minutes", 10),
-                Pair("Never", -1)
-            )
-            val currentTimeoutLabel = timeoutOptions.firstOrNull { it.second == authState.autoLockTimeout }?.first ?: "Never"
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Auto-Lock Timeout",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Lock app after backgrounding",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Box {
-                        TextButton(onClick = { timeoutMenuExpanded = true }) {
-                            Text(currentTimeoutLabel)
-                        }
-                        DropdownMenu(
-                            expanded = timeoutMenuExpanded,
-                            onDismissRequest = { timeoutMenuExpanded = false }
-                        ) {
-                            timeoutOptions.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(option.first) },
-                                    onClick = {
-                                        authViewModel.setAutoLockTimeout(option.second)
-                                        timeoutMenuExpanded = false
-                                    }
-                                )
+                        Box {
+                            TextButton(onClick = { timeoutMenuExpanded = true }) {
+                                Text(currentTimeoutLabel)
+                            }
+                            DropdownMenu(
+                                expanded = timeoutMenuExpanded,
+                                onDismissRequest = { timeoutMenuExpanded = false }
+                            ) {
+                                timeoutOptions.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.first) },
+                                        trailingIcon = if (option.second == authState.autoLockTimeout) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = "Selected",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = {
+                                            authViewModel.setAutoLockTimeout(option.second)
+                                            timeoutMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                    SettingsGroupDivider()
 
-            // Screen Privacy (FLAG_SECURE)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Screen Privacy",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Block screenshots and hide content in recent apps switcher",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
+                    SettingsSwitchRow(
+                        title = "Screen Privacy",
+                        subtitle = "Block screenshots and hide content in recent apps switcher",
                         checked = authState.isScreenSecurityEnabled,
                         onCheckedChange = { authViewModel.setScreenSecurity(it) }
                     )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                    SettingsGroupDivider()
 
-            // Android Autofill Service
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClick {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            MainActivity.setExpectingExternalActivity(true)
-                            try {
-                                val intent = Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
-                                    data = android.net.Uri.parse("package:com.aipos.aipospm")
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
+                    SettingsNavigationRow(
+                        title = "Autofill Service",
+                        subtitle = if (isAutofillEnabled)
+                            "Inline keyboard chips, 2-step continuity & 2FA autofill active"
+                        else
+                            "Tap to enable AIPOS as your device's Autofill Provider",
+                        badgeText = if (isAutofillEnabled) "Active" else "Disabled",
+                        badgeContainerColor = if (isAutofillEnabled) semantic.successContainer else semantic.warningContainer,
+                        badgeContentColor = if (isAutofillEnabled) semantic.onSuccessContainer else semantic.onWarningContainer,
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                MainActivity.setExpectingExternalActivity(true)
                                 try {
-                                    val fallback = Intent(android.provider.Settings.ACTION_SETTINGS)
-                                    context.startActivity(fallback)
+                                    val intent = Intent(android.provider.Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                                        data = android.net.Uri.parse("package:com.aipos.aipospm")
+                                    }
+                                    context.startActivity(intent)
                                 } catch (_: Exception) {
-                                    MainActivity.setExpectingExternalActivity(false)
-                                }
-                            }
-                        } else {
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Autofill requires Android 8.0 or higher")
-                            }
-                        }
-                    },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Autofill Service",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            if (isAutofillEnabled) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(SecurityGreen.copy(alpha = 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "Active",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SecurityGreen
-                                    )
+                                    try {
+                                        context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                                    } catch (_: Exception) {
+                                        MainActivity.setExpectingExternalActivity(false)
+                                    }
                                 }
                             } else {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(WarningAmber.copy(alpha = 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "Disabled",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = WarningAmber
-                                    )
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Autofill requires Android 8.0 or higher")
                                 }
                             }
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = if (isAutofillEnabled)
-                                "Inline keyboard chips, auto-save prompts & 2FA auto-copy active"
-                            else
-                                "Tap to enable AIPOS as your device's Autofill Provider",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Configure Autofill",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
                     )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                    SettingsGroupDivider()
 
-            // Autofill Save Prompt Toggle (#21)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Prompt to Save New Passwords",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Ask to save credentials after sign-in when not already stored in your vault",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    SettingsSwitchRow(
+                        title = "Prompt to Save New Passwords",
+                        subtitle = "Ask to save credentials after sign-in when not already stored in your vault",
                         checked = autofillSavePromptEnabled,
                         onCheckedChange = { vaultPrefs.setAutofillSavePromptEnabled(it) }
                     )
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                    SettingsGroupDivider()
 
-            // Android 14+ Passkey Provider Service
-            val supportsPasskeys = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClick {
-                        if (supportsPasskeys) {
-                            MainActivity.setExpectingExternalActivity(true)
-                            try {
-                                val intent = Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER).apply {
-                                    data = android.net.Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
+                    SettingsNavigationRow(
+                        title = "Passkey Provider",
+                        subtitle = when {
+                            !supportsPasskeys -> "Upgrade to Android 14+ to enable system-wide offline Passwords & Passkeys"
+                            isPasskeyProviderEnabled -> "AIPOS is active as an offline Passwords & Passkeys provider"
+                            else -> "Tap to enable AIPOS under Passwords, passkeys & accounts"
+                        },
+                        badgeText = when {
+                            !supportsPasskeys -> "Requires Android 14"
+                            isPasskeyProviderEnabled -> "Active"
+                            else -> "Disabled"
+                        },
+                        badgeContainerColor = if (supportsPasskeys && isPasskeyProviderEnabled) semantic.successContainer else semantic.warningContainer,
+                        badgeContentColor = if (supportsPasskeys && isPasskeyProviderEnabled) semantic.onSuccessContainer else semantic.onWarningContainer,
+                        onClick = {
+                            if (supportsPasskeys) {
+                                MainActivity.setExpectingExternalActivity(true)
                                 try {
-                                    context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-                                } catch (_: Exception) {}
-                            }
-                        } else {
-                            scope.launch {
-                                snackbarHostState.showSnackbar("System Passkey Provider requires Android 14 (API 34) or higher")
-                            }
-                        }
-                    },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Passkey Provider",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        when {
-                                            !supportsPasskeys -> WarningAmber.copy(alpha = 0.12f)
-                                            isPasskeyProviderEnabled -> SecurityGreen.copy(alpha = 0.12f)
-                                            else -> WarningAmber.copy(alpha = 0.12f)
-                                        }
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = when {
-                                        !supportsPasskeys -> "Requires Android 14"
-                                        isPasskeyProviderEnabled -> "Active"
-                                        else -> "Disabled"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        !supportsPasskeys -> WarningAmber
-                                        isPasskeyProviderEnabled -> SecurityGreen
-                                        else -> WarningAmber
+                                    val intent = Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER).apply {
+                                        data = android.net.Uri.parse("package:${context.packageName}")
                                     }
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    try {
+                                        context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                                    } catch (_: Exception) {
+                                        MainActivity.setExpectingExternalActivity(false)
+                                    }
+                                }
+                            } else {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("System Passkey Provider requires Android 14 (API 34) or higher")
+                                }
+                            }
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    // Expandable Change Master Password row
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SettingsNavigationRow(
+                            title = "Change Master Password",
+                            subtitle = "Update your vault master password",
+                            onClick = { showChangePassword = !showChangePassword },
+                            trailing = {
+                                Icon(
+                                    imageVector = if (showChangePassword) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (showChangePassword) "Collapse" else "Expand",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                        }
-                        Text(
-                            text = when {
-                                !supportsPasskeys -> "Upgrade to Android 14+ to enable system-wide offline Passwords & Passkeys"
-                                isPasskeyProviderEnabled -> "AIPOS is active as an offline Passwords & Passkeys provider"
-                                else -> "Tap to enable AIPOS under Passwords, passkeys & accounts"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "Configure Passkey Provider",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Change password
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClick { showChangePassword = !showChangePassword },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Change Master Password",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Update your master password",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    if (showChangePassword) {
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        OutlinedTextField(
-                            value = currentPassword,
-                            onValueChange = { currentPassword = it },
-                            label = { Text("Current Password") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            visualTransformation = if (currentPasswordVisible) VisualTransformation.None
-                            else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false
-                            ),
-                            trailingIcon = {
-                                IconButton(onClick = {
-                                    currentPasswordVisible = !currentPasswordVisible
-                                }) {
-                                    Icon(
-                                        imageVector = if (currentPasswordVisible) Icons.Default.VisibilityOff
-                                        else Icons.Default.Visibility,
-                                        contentDescription = null
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp)
                         )
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        OutlinedTextField(
-                            value = newPassword,
-                            onValueChange = { newPassword = it },
-                            label = { Text("New Password") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            visualTransformation = if (newPasswordVisible) VisualTransformation.None
-                            else PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false
-                            ),
-                            trailingIcon = {
-                                IconButton(onClick = {
-                                    newPasswordVisible = !newPasswordVisible
-                                }) {
-                                    Icon(
-                                        imageVector = if (newPasswordVisible) Icons.Default.VisibilityOff
-                                        else Icons.Default.Visibility,
-                                        contentDescription = null
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        OutlinedTextField(
-                            value = confirmNewPassword,
-                            onValueChange = { confirmNewPassword = it },
-                            label = { Text("Confirm New Password") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                autoCorrectEnabled = false
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        val changePasswordBtnInteractionSource = remember { MutableInteractionSource() }
-                        Button(
-                            onClick = {
-                                authViewModel.changeMasterPassword(
-                                    currentPassword, newPassword, confirmNewPassword
-                                ) { success ->
-                                    if (success) {
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Password changed successfully")
+                        if (showChangePassword) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = currentPassword,
+                                    onValueChange = { currentPassword = it },
+                                    label = { Text("Current Password") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    visualTransformation = if (currentPasswordVisible) VisualTransformation.None
+                                    else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        autoCorrectEnabled = false
+                                    ),
+                                    trailingIcon = {
+                                        IconButton(onClick = {
+                                            currentPasswordVisible = !currentPasswordVisible
+                                        }) {
+                                            Icon(
+                                                imageVector = if (currentPasswordVisible) Icons.Default.VisibilityOff
+                                                else Icons.Default.Visibility,
+                                                contentDescription = if (currentPasswordVisible) "Hide password" else "Show password"
+                                            )
                                         }
-                                        currentPassword = ""
-                                        newPassword = ""
-                                        confirmNewPassword = ""
-                                        showChangePassword = false
-                                    }
-                                    // Specific error is surfaced automatically via authState.error
-                                }
-                            },
-                            interactionSource = changePasswordBtnInteractionSource,
-                            modifier = Modifier.fillMaxWidth().pressScale(changePasswordBtnInteractionSource),
-                            shape = RoundedCornerShape(12.dp),
-                            enabled = !authState.isLoading && currentPassword.isNotBlank() && newPassword.isNotBlank() && confirmNewPassword.isNotBlank(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary
-                            )
-                        ) {
-                            Text(if (authState.isLoading) "Updating..." else "Change Password")
-                        }
-                    }
-                }
-            }
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
 
-            Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
 
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClick { showViewKeyPasswordDialog = true },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Emergency Recovery Key",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "View or copy your emergency recovery key",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+                                OutlinedTextField(
+                                    value = newPassword,
+                                    onValueChange = { newPassword = it },
+                                    label = { Text("New Password") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    visualTransformation = if (newPasswordVisible) VisualTransformation.None
+                                    else PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        autoCorrectEnabled = false
+                                    ),
+                                    trailingIcon = {
+                                        IconButton(onClick = {
+                                            newPasswordVisible = !newPasswordVisible
+                                        }) {
+                                            Icon(
+                                                imageVector = if (newPasswordVisible) Icons.Default.VisibilityOff
+                                                else Icons.Default.Visibility,
+                                                contentDescription = if (newPasswordVisible) "Hide password" else "Show password"
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
 
-            // General Section
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "General",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+                                OutlinedTextField(
+                                    value = confirmNewPassword,
+                                    onValueChange = { confirmNewPassword = it },
+                                    label = { Text("Confirm New Password") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        autoCorrectEnabled = false
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
 
-            // Manage Categories button card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClick(onNavigateToManageCategories),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Manage Categories",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Create and organize custom folders",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+                                Spacer(modifier = Modifier.height(14.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Trash / Recently Deleted button card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClick(onNavigateToTrash),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Trash",
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                            if (totalDeletedCount > 0) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(DangerRed.copy(alpha = 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                val changePasswordBtnInteractionSource = remember { MutableInteractionSource() }
+                                Button(
+                                    onClick = {
+                                        authViewModel.changeMasterPassword(
+                                            currentPassword, newPassword, confirmNewPassword
+                                        ) { success ->
+                                            if (success) {
+                                                scope.launch {
+                                                    snackbarHostState.showSnackbar("Password changed successfully")
+                                                }
+                                                currentPassword = ""
+                                                newPassword = ""
+                                                confirmNewPassword = ""
+                                                showChangePassword = false
+                                            }
+                                        }
+                                    },
+                                    interactionSource = changePasswordBtnInteractionSource,
+                                    modifier = Modifier.fillMaxWidth().pressScale(changePasswordBtnInteractionSource),
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = !authState.isLoading && currentPassword.isNotBlank() && newPassword.isNotBlank() && confirmNewPassword.isNotBlank()
                                 ) {
-                                    Text(
-                                        text = "$totalDeletedCount",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = DangerRed
-                                    )
+                                    Text(if (authState.isLoading) "Updating..." else "Change Password")
                                 }
                             }
                         }
-                        Text(
-                            text = "Restore or permanently delete items (30-day auto purge)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Emergency Recovery Key",
+                        subtitle = "View or copy your emergency recovery key",
+                        onClick = { showViewKeyPasswordDialog = true },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+                // General Section
+                SettingsSectionHeader(title = "General", icon = Icons.Default.Settings)
+                SettingsSectionGroup {
+                    SettingsNavigationRow(
+                        title = "Manage Categories",
+                        subtitle = "Create and organize custom folders",
+                        onClick = onNavigateToManageCategories,
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
 
-            // Swipe Left to Delete Toggle (#19 — OFF by default)
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Swipe Left to Delete",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Allow swiping left on entries to move them to Trash (off by default to prevent accidental deletions)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Trash",
+                        subtitle = "Restore or permanently delete items (30-day auto purge)",
+                        badgeText = if (totalDeletedCount > 0) "$totalDeletedCount" else null,
+                        badgeContainerColor = semantic.dangerContainer,
+                        badgeContentColor = semantic.onDangerContainer,
+                        onClick = onNavigateToTrash,
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    SettingsSwitchRow(
+                        title = "Swipe Left to Delete",
+                        subtitle = "Allow swiping left on entries to move them to Trash (off by default)",
                         checked = swipeToDeleteEnabled,
                         onCheckedChange = { vaultPrefs.setSwipeToDeleteEnabled(it) }
                     )
                 }
-            }
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Backup & Restore Section
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Backup,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Backup & Restore",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Encrypted Local Backups",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Text(
-                        text = "Export your database to a password-encrypted file, or restore from a previously exported backup.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    val exportBtnInteractionSource = remember { MutableInteractionSource() }
-                    val importBtnInteractionSource = remember { MutableInteractionSource() }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                backupPasswordToSet = ""
-                                confirmBackupPasswordToSet = ""
-                                backupPasswordVisible = false
-                                confirmBackupPasswordVisible = false
-                                showSetBackupPasswordDialog = true
-                            },
-                            interactionSource = exportBtnInteractionSource,
-                            modifier = Modifier.weight(1f).pressScale(exportBtnInteractionSource),
-                            shape = RoundedCornerShape(12.dp),
-                            enabled = !isBackupInProgress
+                // Backup & Restore Section (one dominant primary action + tonal/outlined secondary actions)
+                SettingsSectionHeader(title = "Backup & Restore", icon = Icons.Default.Backup)
+                SettingsSectionGroup {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Encrypted Local Backups",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Export your vault and app settings to a password-encrypted .bin file, or restore from a previous backup.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val exportBtnInteractionSource = remember { MutableInteractionSource() }
+                        val importBtnInteractionSource = remember { MutableInteractionSource() }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(if (isBackupInProgress) "Working..." else "Export Backup")
+                            Button(
+                                onClick = {
+                                    backupPasswordToSet = ""
+                                    confirmBackupPasswordToSet = ""
+                                    backupPasswordVisible = false
+                                    confirmBackupPasswordVisible = false
+                                    showSetBackupPasswordDialog = true
+                                },
+                                interactionSource = exportBtnInteractionSource,
+                                modifier = Modifier.weight(1f).pressScale(exportBtnInteractionSource),
+                                shape = RoundedCornerShape(12.dp),
+                                enabled = !isBackupInProgress
+                            ) {
+                                Text(if (isBackupInProgress) "Working..." else "Export Backup")
+                            }
+                            FilledTonalButton(
+                                onClick = {
+                                    MainActivity.setExpectingExternalActivity(true)
+                                    importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                                },
+                                interactionSource = importBtnInteractionSource,
+                                modifier = Modifier.weight(1f).pressScale(importBtnInteractionSource),
+                                shape = RoundedCornerShape(12.dp),
+                                enabled = !isBackupInProgress
+                            ) {
+                                Text(if (isBackupInProgress) "Working..." else "Import Backup")
+                            }
                         }
+                    }
+
+                    SettingsGroupDivider()
+
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "Import Third-Party Vaults",
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Import credentials from Bitwarden (unencrypted JSON or CSV), KeePass, or 1Password CSV exports—processed 100% offline.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val vaultImportBtnInteractionSource = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = {
                                 MainActivity.setExpectingExternalActivity(true)
-                                importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                                vaultImportLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "application/csv",
+                                        "application/json",
+                                        "text/plain",
+                                        "*/*"
+                                    )
+                                )
                             },
-                            interactionSource = importBtnInteractionSource,
-                            modifier = Modifier.weight(1f).pressScale(importBtnInteractionSource),
+                            interactionSource = vaultImportBtnInteractionSource,
+                            modifier = Modifier.fillMaxWidth().pressScale(vaultImportBtnInteractionSource),
                             shape = RoundedCornerShape(12.dp),
-                            enabled = !isBackupInProgress
+                            enabled = !isVaultImportInProgress && !isBackupInProgress
                         ) {
-                            Text(if (isBackupInProgress) "Working..." else "Import Backup")
+                            Text(if (isVaultImportInProgress) "Importing..." else "Import CSV or JSON Vault")
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Import Third-Party Vaults",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Import credentials from Bitwarden (unencrypted JSON or CSV), KeePass, or 1Password CSV exports. Files are processed completely offline and encrypted locally.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    val vaultImportBtnInteractionSource = remember { MutableInteractionSource() }
-                    Button(
-                        onClick = {
-                            MainActivity.setExpectingExternalActivity(true)
-                            vaultImportLauncher.launch(
-                                arrayOf(
-                                    "text/csv",
-                                    "text/comma-separated-values",
-                                    "application/csv",
-                                    "application/json",
-                                    "text/plain",
-                                    "*/*"
-                                )
-                            )
-                        },
-                        interactionSource = vaultImportBtnInteractionSource,
-                        modifier = Modifier.fillMaxWidth().pressScale(vaultImportBtnInteractionSource),
-                        shape = RoundedCornerShape(12.dp),
-                        enabled = !isVaultImportInProgress && !isBackupInProgress
-                    ) {
-                        Text(if (isVaultImportInProgress) "Importing..." else "Import CSV or JSON Vault")
-                    }
+                val versionInfo = remember(context) {
+                    VaultPreferencesManager.resolveAppVersionInfo(context)
                 }
-            }
+                val appVersion = "v${versionInfo.second}"
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // About Section
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "About",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            val versionInfo = remember(context) {
-                VaultPreferencesManager.resolveAppVersionInfo(context)
-            }
-            val appVersion = "v${versionInfo.second}"
-
-            fun openExternalUrl(url: String, fallbackUrl: String? = null) {
-                MainActivity.setExpectingExternalActivity(true)
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
-                    context.startActivity(intent)
-                } catch (_: Exception) {
-                    if (fallbackUrl != null) {
-                        try {
-                            MainActivity.setExpectingExternalActivity(true)
-                            context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
-                        } catch (_: Exception) {
-                            MainActivity.setExpectingExternalActivity(false)
+                fun openExternalUrl(url: String, fallbackUrl: String? = null) {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        context.startActivity(intent)
+                    } catch (_: Exception) {
+                        if (fallbackUrl != null) {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(fallbackUrl)))
+                            } catch (_: Exception) {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("No browser found to open link")
+                                }
+                            }
+                        } else {
                             scope.launch {
                                 snackbarHostState.showSnackbar("No browser found to open link")
                             }
                         }
-                    } else {
-                        MainActivity.setExpectingExternalActivity(false)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("No browser found to open link")
+                    }
+                }
+
+                // Updates & Release Notes Section (clean Material 3 grouped list rows — no stacked button borders)
+                SettingsSectionHeader(title = "Updates & Release Notes", icon = Icons.Default.SystemUpdateAlt)
+                SettingsSectionGroup {
+                    SettingsNavigationRow(
+                        title = "What's New",
+                        subtitle = "View offline release highlights & changelog",
+                        badgeText = appVersion,
+                        badgeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        badgeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        onClick = { showWhatsNewSheet = true },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    }
-                }
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    InfoRow("App Name", "AIPOS Password Manager")
-                    InfoRow("Version", appVersion)
-                    InfoRow("Developed by", "gininaba")
-                    InfoRow("Security", "AES-256-GCM Encryption")
-                    InfoRow("Storage", "Fully Offline (Local Only)")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Zero-Permission Updates & Release Notes Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                )
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Default.SystemUpdateAlt,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Updates & Release Notes",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                    Text(
-                        text = "AIPOS has zero internet permissions for maximum security. Check for new releases manually or track GitHub releases automatically with Obtainium.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Button(
-                        onClick = { showWhatsNewSheet = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("What's New in $appVersion")
-                    }
+                    SettingsGroupDivider()
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { openExternalUrl(ReleaseChangelogCatalog.GITHUB_RELEASES_URL) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("GitHub Releases", maxLines = 1)
+                    SettingsNavigationRow(
+                        title = "GitHub Releases",
+                        subtitle = "Check for the latest APKs and pre-releases",
+                        onClick = { openExternalUrl(ReleaseChangelogCatalog.GITHUB_RELEASES_URL) },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open GitHub Releases",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
-                        OutlinedButton(
-                            onClick = { openExternalUrl(ReleaseChangelogCatalog.FDROID_URL) },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Open on F-Droid", maxLines = 1)
-                        }
-                    }
+                    )
 
-                    OutlinedButton(
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Open on F-Droid",
+                        subtitle = "Browse verified FOSS builds on F-Droid",
+                        onClick = { openExternalUrl(ReleaseChangelogCatalog.FDROID_URL) },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open on F-Droid",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Auto-Notify with Obtainium",
+                        subtitle = "Track GitHub releases automatically while AIPOS stays offline",
                         onClick = {
                             openExternalUrl(
                                 url = ReleaseChangelogCatalog.OBTAINIUM_DEEPLINK_URL,
                                 fallbackUrl = ReleaseChangelogCatalog.OBTAINIUM_FALLBACK_URL
                             )
                         },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Auto-Notify with Obtainium")
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open in Obtainium",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                }
+
+                Text(
+                    text = "AIPOS uses zero internet permissions — update links open externally in your browser or Obtainium.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                )
+
+                // About Section
+                SettingsSectionHeader(title = "About", icon = Icons.Default.Info)
+                SettingsSectionGroup {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        InfoRow("App Name", "AIPOS Password Manager")
+                        InfoRow("Version", appVersion)
+                        InfoRow("Developed by", "gininaba")
+                        InfoRow("Security", "AES-256-GCM Encryption")
+                        InfoRow("Storage", "Fully Offline (Local Only)")
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(32.dp))
+            }
         }
     }
 
@@ -1535,13 +1215,14 @@ fun SettingsScreen(
             onDismiss = { showWhatsNewSheet = false },
             onOpenGitHubReleases = {
                 showWhatsNewSheet = false
-                MainActivity.setExpectingExternalActivity(true)
                 try {
                     context.startActivity(
                         Intent(Intent.ACTION_VIEW, android.net.Uri.parse(ReleaseChangelogCatalog.GITHUB_RELEASES_URL))
                     )
                 } catch (_: Exception) {
-                    MainActivity.setExpectingExternalActivity(false)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("No browser found to open link")
+                    }
                 }
             }
         )

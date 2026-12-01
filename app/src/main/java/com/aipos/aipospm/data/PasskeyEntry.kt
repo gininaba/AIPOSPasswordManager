@@ -1,5 +1,6 @@
 package com.aipos.aipospm.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -8,6 +9,7 @@ import androidx.room.PrimaryKey
  * Represents a WebAuthn / FIDO2 Passkey stored locally in the encrypted AIPOS vault.
  * Private keys are PKCS#8-encoded ECDSA P-256 keys encrypted at rest via [com.aipos.aipospm.security.CryptoManager].
  */
+@Immutable
 @Entity(tableName = "passkeys")
 data class PasskeyEntry(
     @PrimaryKey(autoGenerate = true)

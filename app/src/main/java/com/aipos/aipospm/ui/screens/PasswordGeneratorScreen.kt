@@ -56,10 +56,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.aipos.aipospm.ui.theme.DangerRed
-import com.aipos.aipospm.ui.theme.SecurityGreen
-import com.aipos.aipospm.ui.theme.WarningAmber
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.viewmodels.PasswordGeneratorViewModel
 import com.aipos.aipospm.ui.viewmodels.PasswordStrength
 import kotlinx.coroutines.launch
@@ -89,18 +89,22 @@ fun PasswordGeneratorScreen(
         label = "strength"
     )
 
+    val semantic = MaterialTheme.semanticColors
     val strengthColor by animateColorAsState(
         targetValue = when (uiState.strength) {
             PasswordStrength.NONE -> MaterialTheme.colorScheme.outline
-            PasswordStrength.WEAK -> DangerRed
-            PasswordStrength.MEDIUM -> WarningAmber
-            PasswordStrength.STRONG -> SecurityGreen
+            PasswordStrength.WEAK -> semantic.danger
+            PasswordStrength.MEDIUM -> semantic.warning
+            PasswordStrength.STRONG -> semantic.success
         },
         animationSpec = tween(400),
         label = "strengthColor"
     )
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Password Generator", fontWeight = FontWeight.Bold) },
@@ -109,20 +113,25 @@ fun PasswordGeneratorScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState())
+        AdaptiveCenteredBox(
+            modifier = Modifier.padding(padding),
+            maxWidth = 640.dp
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
             Spacer(modifier = Modifier.height(16.dp))
 
             // Generated password display
@@ -368,14 +377,13 @@ fun PasswordGeneratorScreen(
                                         scope.launch {
                                             snackbarHostState.showSnackbar("Password copied (clears in 30s)")
                                         }
-                                    },
-                                    modifier = Modifier.size(36.dp)
+                                    }
                                 ) {
                                     Icon(
                                         Icons.Default.ContentCopy,
                                         contentDescription = "Copy from history",
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.outline
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -385,6 +393,7 @@ fun PasswordGeneratorScreen(
             }
 
             Spacer(modifier = Modifier.height(32.dp))
+            }
         }
     }
 }

@@ -1,9 +1,11 @@
 package com.aipos.aipospm.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
+@Immutable
 @Entity(tableName = "passwords")
 data class PasswordEntry(
     @PrimaryKey(autoGenerate = true)

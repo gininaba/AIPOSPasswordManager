@@ -11,7 +11,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.aipos.aipospm.passkey.AiposCredentialProviderService
-import com.aipos.aipospm.ui.theme.SecurityGreen
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.theme.semanticColors
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -151,7 +153,11 @@ fun PasskeysScreen(
         )
     }
 
+    val semantic = MaterialTheme.semanticColors
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Passkeys", fontWeight = FontWeight.Bold) },
@@ -160,23 +166,28 @@ fun PasskeysScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        if (passkeys.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
+        AdaptiveCenteredBox(
+            modifier = Modifier.padding(padding),
+            maxWidth = 640.dp
+        ) {
+            if (passkeys.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
                 Box(
                     modifier = Modifier
                         .size(80.dp)
@@ -209,7 +220,7 @@ fun PasskeysScreen(
                         "Android's native Passkey Provider requires Android 14 (API 34) or higher. Passkeys restored from encrypted backups will still appear here."
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (isProviderActive) SecurityGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isProviderActive) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -225,7 +236,9 @@ fun PasskeysScreen(
                             } catch (_: Exception) {
                                 try {
                                     context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                                } catch (_: Exception) {}
+                                } catch (_: Exception) {
+                                    MainActivity.setExpectingExternalActivity(false)
+                                }
                             }
                         },
                         shape = RoundedCornerShape(14.dp)
@@ -252,13 +265,11 @@ fun PasskeysScreen(
         } else {
             val dateFormat = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                item(key = "aaguid_card") {
+                item(key = "aaguid_card", contentType = "aaguid_card") {
                     AaguidInfoCard(
                         onCopyAaguid = {
                             ClipboardHelper.copyAndScheduleClear(
@@ -272,14 +283,13 @@ fun PasskeysScreen(
                         }
                     )
                 }
-                items(passkeys, key = { it.id }) { entry ->
+                items(passkeys, key = { it.id }, contentType = { "passkey_item" }) { entry ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                        ),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        )
                     ) {
                         Row(
                             modifier = Modifier
@@ -337,6 +347,7 @@ fun PasskeysScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

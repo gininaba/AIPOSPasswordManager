@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@androidx.compose.runtime.Immutable
 data class ApiKeyUiState(
     val selectedApiKey: ApiKeyEntry? = null,
     val decryptedApiKey: String = "",

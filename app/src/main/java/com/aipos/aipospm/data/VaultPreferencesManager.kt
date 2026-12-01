@@ -16,8 +16,14 @@ enum class SortOption(val displayName: String) {
     CUSTOM("Custom Order")
 }
 
+enum class AppThemeMode(val displayName: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark")
+}
+
 /**
- * Manages user sorting preferences, UX toggles, and upgrade-notice tracking.
+ * Manages user sorting preferences, appearance settings, UX toggles, and upgrade-notice tracking.
  */
 class VaultPreferencesManager(context: Context) {
 
@@ -33,6 +39,14 @@ class VaultPreferencesManager(context: Context) {
     )
     val autofillSavePromptEnabled: StateFlow<Boolean> = _autofillSavePromptEnabled.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(readThemeMode())
+    val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
+
+    private val _dynamicColorEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_DYNAMIC_COLOR_ENABLED, DEFAULT_DYNAMIC_COLOR_ENABLED)
+    )
+    val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
+
     companion object {
         private const val PREFS_NAME = "aipos_vault_prefs"
         private const val KEY_PASSWORD_SORT_OPTION = "password_sort_option"
@@ -43,9 +57,12 @@ class VaultPreferencesManager(context: Context) {
         private const val KEY_SWIPE_TO_DELETE_ENABLED = "swipe_to_delete_enabled"
         private const val KEY_AUTOFILL_SAVE_PROMPT_ENABLED = "autofill_save_prompt_enabled"
         private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
+        private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled"
 
         const val DEFAULT_SWIPE_TO_DELETE_ENABLED = false
         const val DEFAULT_AUTOFILL_SAVE_PROMPT_ENABLED = true
+        const val DEFAULT_DYNAMIC_COLOR_ENABLED = true
 
         @Volatile
         private var instance: VaultPreferencesManager? = null
@@ -69,8 +86,8 @@ class VaultPreferencesManager(context: Context) {
          */
         fun resolveAppVersionInfo(
             context: Context,
-            fallbackVersionCode: Int = 14,
-            fallbackVersionName: String = "1.7.0-beta.3"
+            fallbackVersionCode: Int = 15,
+            fallbackVersionName: String = "1.7.0-beta.4"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -162,5 +179,27 @@ class VaultPreferencesManager(context: Context) {
 
     fun setLastSeenVersionCode(versionCode: Int) {
         prefs.edit().putInt(KEY_LAST_SEEN_VERSION_CODE, versionCode).apply()
+    }
+
+    private fun readThemeMode(): AppThemeMode {
+        val raw = prefs.getString(KEY_THEME_MODE, AppThemeMode.SYSTEM.name)
+        return runCatching { AppThemeMode.valueOf(raw ?: AppThemeMode.SYSTEM.name) }
+            .getOrDefault(AppThemeMode.SYSTEM)
+    }
+
+    fun getThemeMode(): AppThemeMode = readThemeMode()
+
+    fun setThemeMode(mode: AppThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+        _themeMode.value = mode
+    }
+
+    fun isDynamicColorEnabled(): Boolean {
+        return prefs.getBoolean(KEY_DYNAMIC_COLOR_ENABLED, DEFAULT_DYNAMIC_COLOR_ENABLED)
+    }
+
+    fun setDynamicColorEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_DYNAMIC_COLOR_ENABLED, enabled).apply()
+        _dynamicColorEnabled.value = enabled
     }
 }

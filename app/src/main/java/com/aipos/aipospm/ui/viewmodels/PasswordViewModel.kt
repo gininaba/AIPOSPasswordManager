@@ -39,7 +39,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.OutputStreamWriter
 
-// Classes for backup payload structure
+// Classes for backup payload structure (Gson reflection — kept verbatim under R8)
+@androidx.annotation.Keep
 data class BackupPayload(
     val version: Int?,
     val categories: List<CategoryBackup>?,
@@ -49,6 +50,7 @@ data class BackupPayload(
     val appSettings: AppSettingsBackup? = null
 )
 
+@androidx.annotation.Keep
 data class AppSettingsBackup(
     val autoLockTimeout: Int? = null,
     val screenSecurityEnabled: Boolean? = null,
@@ -58,9 +60,12 @@ data class AppSettingsBackup(
     val apiKeySortOption: String? = null,
     val apiKeyPinFavorites: Boolean? = null,
     val swipeToDeleteEnabled: Boolean? = null,
-    val autofillSavePromptEnabled: Boolean? = null
+    val autofillSavePromptEnabled: Boolean? = null,
+    val themeMode: String? = null,
+    val dynamicColorEnabled: Boolean? = null
 )
 
+@androidx.annotation.Keep
 data class CategoryBackup(
     val id: Int?,
     val name: String?,
@@ -68,6 +73,7 @@ data class CategoryBackup(
     val type: String? = null
 )
 
+@androidx.annotation.Keep
 data class PasswordBackup(
     val id: Int?,
     val title: String?,
@@ -85,6 +91,7 @@ data class PasswordBackup(
     val excludeFromAudit: Boolean? = null
 )
 
+@androidx.annotation.Keep
 data class ApiKeyBackup(
     val id: Int?,
     val serviceName: String?,
@@ -98,6 +105,7 @@ data class ApiKeyBackup(
     val icon: String? = null
 )
 
+@androidx.annotation.Keep
 data class PasskeyBackup(
     val credentialId: String?,
     val rpId: String?,
@@ -125,6 +133,7 @@ sealed class VaultImportResult {
     data class Error(val message: String) : VaultImportResult()
 }
 
+@androidx.compose.runtime.Immutable
 data class PasswordUiState(
     val selectedPassword: PasswordEntry? = null,
     val decryptedPassword: String = "",
@@ -602,7 +611,9 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             apiKeySortOption = vaultPrefs.getApiKeySortOption().name,
                             apiKeyPinFavorites = vaultPrefs.getApiKeyPinFavorites(),
                             swipeToDeleteEnabled = vaultPrefs.isSwipeToDeleteEnabled(),
-                            autofillSavePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled()
+                            autofillSavePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled(),
+                            themeMode = vaultPrefs.getThemeMode().name,
+                            dynamicColorEnabled = vaultPrefs.isDynamicColorEnabled()
                         )
                     } else null
 
@@ -836,6 +847,12 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     settings.apiKeyPinFavorites?.let { vaultPrefs.setApiKeyPinFavorites(it) }
                     settings.swipeToDeleteEnabled?.let { vaultPrefs.setSwipeToDeleteEnabled(it) }
                     settings.autofillSavePromptEnabled?.let { vaultPrefs.setAutofillSavePromptEnabled(it) }
+                    settings.themeMode?.let { modeName ->
+                        runCatching { com.aipos.aipospm.data.AppThemeMode.valueOf(modeName) }.getOrNull()?.let {
+                            vaultPrefs.setThemeMode(it)
+                        }
+                    }
+                    settings.dynamicColorEnabled?.let { vaultPrefs.setDynamicColorEnabled(it) }
                     refreshPreferencesFromStorage()
                 }
 

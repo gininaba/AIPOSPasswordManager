@@ -28,13 +28,51 @@ class MasterPasswordManager(context: Context) {
         private const val KEY_RECOVERY_SALT = "recovery_salt"
         private const val KEY_RECOVERY_KEY_ENCRYPTED = "recovery_key_encrypted"
         private const val KEY_RECOVERY_KEY_IV = "recovery_key_iv"
+        private const val KEY_FAILED_ATTEMPTS = "auth_failed_attempts"
+        private const val KEY_LOCKOUT_UNTIL_ELAPSED_MS = "auth_lockout_until_elapsed_ms"
+        private const val KEY_LOCKOUT_SAVED_ELAPSED_MS = "auth_lockout_saved_elapsed_ms"
+        private const val KEY_LOCKOUT_UNTIL_WALL_MS = "auth_lockout_until_wall_ms"
         private const val PBKDF2_ITERATIONS = 120_000
         private const val KEY_LENGTH = 256
         private const val SALT_LENGTH = 32
         private const val DEFAULT_AUTO_LOCK_TIMEOUT_MINUTES = 5
         private const val MAX_FREE_ATTEMPTS = 5
+        internal const val MAX_LOCKOUT_DELAY_MS = 80_000L
 
         private val SECURE_RANDOM = SecureRandom()
+
+        /**
+         * Pure exponential-backoff helper (5s, 10s, 20s, 40s, capped at 80s from attempt #5 onward).
+         */
+        internal fun computeLockoutDelayMs(failedAttempts: Int): Long {
+            if (failedAttempts < MAX_FREE_ATTEMPTS) return 0L
+            val penaltySteps = (failedAttempts - MAX_FREE_ATTEMPTS).coerceAtMost(4)
+            return (5_000L shl penaltySteps).coerceAtMost(MAX_LOCKOUT_DELAY_MS)
+        }
+
+        /**
+         * Computes remaining lockout milliseconds across both same-boot restarts (monotonic clock)
+         * and device reboots (wall-clock fallback, safely clamped to [MAX_LOCKOUT_DELAY_MS] so
+         * backward clock changes can never permanently lock out a user).
+         */
+        internal fun computeRemainingLockoutMs(
+            lockoutUntilElapsedMs: Long,
+            savedElapsedMs: Long,
+            lockoutUntilWallMs: Long,
+            nowElapsedMs: Long,
+            nowWallMs: Long
+        ): Long {
+            if (lockoutUntilElapsedMs <= 0L && lockoutUntilWallMs <= 0L) return 0L
+            val sameBoot = savedElapsedMs > 0L && nowElapsedMs >= savedElapsedMs
+            val remaining = if (sameBoot && lockoutUntilElapsedMs > 0L) {
+                lockoutUntilElapsedMs - nowElapsedMs
+            } else if (lockoutUntilWallMs > 0L) {
+                lockoutUntilWallMs - nowWallMs
+            } else {
+                0L
+            }
+            return remaining.coerceIn(0L, MAX_LOCKOUT_DELAY_MS)
+        }
 
         @Volatile
         private var instance: MasterPasswordManager? = null
@@ -56,6 +94,12 @@ class MasterPasswordManager(context: Context) {
     @Volatile
     private var lockoutUntilElapsedMs = 0L
 
+    @Volatile
+    private var lockoutSavedElapsedMs = 0L
+
+    @Volatile
+    private var lockoutUntilWallMs = 0L
+
     init {
         val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -68,6 +112,12 @@ class MasterPasswordManager(context: Context) {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+
+        // Restore persisted brute-force lockout state so force-stopping cannot reset backoff
+        failedAttempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0).coerceAtLeast(0)
+        lockoutUntilElapsedMs = prefs.getLong(KEY_LOCKOUT_UNTIL_ELAPSED_MS, 0L)
+        lockoutSavedElapsedMs = prefs.getLong(KEY_LOCKOUT_SAVED_ELAPSED_MS, 0L)
+        lockoutUntilWallMs = prefs.getLong(KEY_LOCKOUT_UNTIL_WALL_MS, 0L)
     }
 
     private fun monotonicNowMs(): Long {
@@ -82,18 +132,33 @@ class MasterPasswordManager(context: Context) {
      * Returns remaining brute-force lockout seconds, or 0 if attempts are allowed.
      */
     fun getRemainingLockoutSeconds(): Long {
-        val remainingMs = lockoutUntilElapsedMs - monotonicNowMs()
+        val remainingMs = computeRemainingLockoutMs(
+            lockoutUntilElapsedMs = lockoutUntilElapsedMs,
+            savedElapsedMs = lockoutSavedElapsedMs,
+            lockoutUntilWallMs = lockoutUntilWallMs,
+            nowElapsedMs = monotonicNowMs(),
+            nowWallMs = System.currentTimeMillis()
+        )
         return if (remainingMs > 0L) (remainingMs + 999L) / 1000L else 0L
     }
 
     private fun recordFailedAttempt() {
         synchronized(this) {
             failedAttempts++
-            if (failedAttempts >= MAX_FREE_ATTEMPTS) {
-                val penaltySteps = (failedAttempts - MAX_FREE_ATTEMPTS).coerceAtMost(4)
-                val delaySeconds = 5L shl penaltySteps // 5s, 10s, 20s, 40s, 80s
-                lockoutUntilElapsedMs = monotonicNowMs() + delaySeconds * 1000L
+            val delayMs = computeLockoutDelayMs(failedAttempts)
+            val nowElapsed = monotonicNowMs()
+            val nowWall = System.currentTimeMillis()
+            if (delayMs > 0L) {
+                lockoutSavedElapsedMs = nowElapsed
+                lockoutUntilElapsedMs = nowElapsed + delayMs
+                lockoutUntilWallMs = nowWall + delayMs
             }
+            prefs.edit()
+                .putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
+                .putLong(KEY_LOCKOUT_SAVED_ELAPSED_MS, lockoutSavedElapsedMs)
+                .putLong(KEY_LOCKOUT_UNTIL_ELAPSED_MS, lockoutUntilElapsedMs)
+                .putLong(KEY_LOCKOUT_UNTIL_WALL_MS, lockoutUntilWallMs)
+                .commit()
         }
     }
 
@@ -101,6 +166,14 @@ class MasterPasswordManager(context: Context) {
         synchronized(this) {
             failedAttempts = 0
             lockoutUntilElapsedMs = 0L
+            lockoutSavedElapsedMs = 0L
+            lockoutUntilWallMs = 0L
+            prefs.edit()
+                .remove(KEY_FAILED_ATTEMPTS)
+                .remove(KEY_LOCKOUT_SAVED_ELAPSED_MS)
+                .remove(KEY_LOCKOUT_UNTIL_ELAPSED_MS)
+                .remove(KEY_LOCKOUT_UNTIL_WALL_MS)
+                .commit()
         }
     }
 

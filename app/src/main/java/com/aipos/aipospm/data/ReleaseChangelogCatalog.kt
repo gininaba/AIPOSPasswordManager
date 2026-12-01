@@ -1,5 +1,7 @@
 package com.aipos.aipospm.data
 
+import androidx.compose.runtime.Immutable
+
 enum class ReleaseHighlightIcon {
     AUTOFILL,
     PASSKEY,
@@ -9,12 +11,14 @@ enum class ReleaseHighlightIcon {
     UPDATES
 }
 
+@Immutable
 data class ReleaseHighlight(
     val title: String,
     val description: String,
     val icon: ReleaseHighlightIcon
 )
 
+@Immutable
 data class ReleaseNoteEntry(
     val versionName: String,
     val minVersionCode: Int,
@@ -34,10 +38,25 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
-            versionName = "1.7.0-beta.3",
-            minVersionCode = 12,
-            headline = "Google-Style Autofill, 2FA OTP Autofill, Offline Passkeys & Settings Backup",
+            versionName = "1.7.0-beta.4",
+            minVersionCode = 15,
+            headline = "Material 3 Overhaul, 2.8 MB R8 Optimization & Security Hardening",
             highlights = listOf(
+                ReleaseHighlight(
+                    title = "Material 3 & Material You Overhaul",
+                    description = "Redesigned every screen with full M3 surface hierarchy, Appearance controls (System / Light / Dark + Dynamic Color toggle), grouped Settings sections, WCAG-AA category badges, and reduced-motion support.",
+                    icon = ReleaseHighlightIcon.UPDATES
+                ),
+                ReleaseHighlight(
+                    title = "Buttery-Smooth Scrolling & 2.8 MB R8 Build",
+                    description = "Eliminated per-card IPC and double-measure overhead for large vaults (200+ passwords), and enabled R8 optimization + ART Baseline Profiles (shrinking the APK from 16 MB to 2.8 MB).",
+                    icon = ReleaseHighlightIcon.DRAG_ORDER
+                ),
+                ReleaseHighlight(
+                    title = "Credential & Lockout Security Hardening",
+                    description = "Persisted exponential brute-force lockout across app restarts, enforced strict caller & WebAuthn rpId verification in CredentialManager, and tightened external-activity Auto-Lock windows.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
                 ReleaseHighlight(
                     title = "Multi-Step & 6-Box 2FA Autofill",
                     description = "Inline keyboard chips (HeliBoard/Gboard), 45s grace window for 2-step logins (like Amazon), direct single & 6-box split TOTP autofill (like eBay), and smart save-prompt suppression.",
@@ -45,28 +64,13 @@ object ReleaseChangelogCatalog {
                 ),
                 ReleaseHighlight(
                     title = "Settings Backup & First-Launch Restore",
-                    description = "Bundle app preferences inside encrypted .bin backups (v8) and restore your full vault & settings right from the first-launch Setup screen.",
+                    description = "Bundle app preferences (including Theme & Dynamic Color) inside encrypted .bin backups (v8) and restore your full vault right from the first-launch Setup screen.",
                     icon = ReleaseHighlightIcon.IMPORT_BACKUP
-                ),
-                ReleaseHighlight(
-                    title = "Swipe-to-Delete Toggle & Drag Reorder",
-                    description = "Swipe-to-delete is now disabled by default to prevent accidental deletions (toggleable in Settings), and Custom Order supports long-press drag-and-drop.",
-                    icon = ReleaseHighlightIcon.DRAG_ORDER
                 ),
                 ReleaseHighlight(
                     title = "100% Offline Android 14+ Passkeys",
                     description = "Native ES256 WebAuthn Passkey & Password Credential Provider with in-app AAGUID copy for Microsoft Entra ID—zero network or Bluetooth permissions.",
                     icon = ReleaseHighlightIcon.PASSKEY
-                ),
-                ReleaseHighlight(
-                    title = "True Incognito Keyboard & Edge-to-Edge Fix",
-                    description = "Requests IME_FLAG_NO_PERSONALIZED_LEARNING across all inputs so keyboards never learn secrets, with smooth keyboard scrolling on Android 15/16.",
-                    icon = ReleaseHighlightIcon.SECURITY
-                ),
-                ReleaseHighlight(
-                    title = "Zero-Permission Update Tools",
-                    description = "Offline What's New sheet on upgrades plus 1-tap GitHub Releases, F-Droid, and Obtainium links in Settings.",
-                    icon = ReleaseHighlightIcon.UPDATES
                 )
             )
         ),

@@ -58,6 +58,9 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +87,11 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -266,7 +273,10 @@ fun AddEditPasswordScreen(
         )
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = {
@@ -291,22 +301,28 @@ fun AddEditPasswordScreen(
                         )
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(
+        AdaptiveCenteredBox(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+                .imePadding(),
+            maxWidth = 640.dp
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+            ) {
             Spacer(modifier = Modifier.height(8.dp))
 
             if (showIconPicker) {
@@ -393,10 +409,8 @@ fun AddEditPasswordScreen(
                     }
 
                     if (iconId != null) {
-                        Spacer(modifier = Modifier.width(4.dp))
                         IconButton(
-                            onClick = { iconId = null },
-                            modifier = Modifier.size(36.dp)
+                            onClick = { iconId = null }
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,
@@ -424,34 +438,52 @@ fun AddEditPasswordScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Category Selection Dropdown
+            // Material 3 ExposedDropdownMenuBox for Category Folder
             val selectedCategoryName = categories.firstOrNull { it.id == selectedCategoryId }?.name ?: "None"
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    OutlinedButton(
-                        onClick = { dropdownExpanded = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("Category: $selectedCategoryName")
-                    }
-                    DropdownMenu(
+                ExposedDropdownMenuBox(
+                    expanded = dropdownExpanded,
+                    onExpandedChange = { dropdownExpanded = it },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedCategoryName,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Category") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(
                         expanded = dropdownExpanded,
                         onDismissRequest = { dropdownExpanded = false }
                     ) {
                         DropdownMenuItem(
                             text = { Text("None") },
+                            modifier = Modifier.semantics { selected = selectedCategoryId == null },
+                            trailingIcon = if (selectedCategoryId == null) {
+                                { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            } else null,
                             onClick = {
                                 selectedCategoryId = null
                                 dropdownExpanded = false
                             }
                         )
                         categories.forEach { category ->
+                            val isSelected = selectedCategoryId == category.id
                             DropdownMenuItem(
                                 text = { Text(category.name) },
+                                modifier = Modifier.semantics { selected = isSelected },
+                                trailingIcon = if (isSelected) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                } else null,
                                 onClick = {
                                     selectedCategoryId = category.id
                                     dropdownExpanded = false
@@ -837,6 +869,7 @@ fun AddEditPasswordScreen(
             }
 
             Spacer(modifier = Modifier.height(32.dp))
+            }
         }
     }
 

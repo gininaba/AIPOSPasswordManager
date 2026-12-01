@@ -77,9 +77,8 @@ import androidx.compose.ui.unit.dp
 import com.aipos.aipospm.MainActivity
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.MasterPasswordManager
-import com.aipos.aipospm.ui.theme.DangerRed
-import com.aipos.aipospm.ui.theme.SecurityGreen
-import com.aipos.aipospm.ui.theme.WarningAmber
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.viewmodels.ApiKeyViewModel
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
 import com.aipos.aipospm.ui.viewmodels.PasswordStrength
@@ -161,12 +160,13 @@ fun SetupScreen(
         label = "strength"
     )
 
+    val semantic = MaterialTheme.semanticColors
     val strengthColor by animateColorAsState(
         targetValue = when (strength) {
             PasswordStrength.NONE -> MaterialTheme.colorScheme.outline
-            PasswordStrength.WEAK -> DangerRed
-            PasswordStrength.MEDIUM -> WarningAmber
-            PasswordStrength.STRONG -> SecurityGreen
+            PasswordStrength.WEAK -> semantic.danger
+            PasswordStrength.MEDIUM -> semantic.warning
+            PasswordStrength.STRONG -> semantic.success
         },
         animationSpec = tween(400),
         label = "strengthColor"
@@ -188,18 +188,23 @@ fun SetupScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        if (generatedRecoveryKey.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
+        AdaptiveCenteredBox(
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding(),
+            maxWidth = 480.dp,
+            contentAlignment = Alignment.Center
+        ) {
+            if (generatedRecoveryKey.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
                 Spacer(modifier = Modifier.height(32.dp))
 
                 Box(
@@ -340,12 +345,9 @@ fun SetupScreen(
         } else {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .imePadding()
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 32.dp),
+                    .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -464,7 +466,7 @@ fun SetupScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         )
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
@@ -623,7 +625,7 @@ fun SetupScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.2f)
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                     )
                 ) {
                     Column(
@@ -660,6 +662,7 @@ fun SetupScreen(
 
                 Spacer(modifier = Modifier.height(48.dp))
             }
+        }
         }
     }
 
@@ -850,8 +853,9 @@ fun SetupScreen(
 
 @Composable
 private fun RequirementRow(text: String, isMet: Boolean) {
+    val semantic = MaterialTheme.semanticColors
     val color by animateColorAsState(
-        targetValue = if (isMet) SecurityGreen else MaterialTheme.colorScheme.outline,
+        targetValue = if (isMet) semantic.success else MaterialTheme.colorScheme.outline,
         animationSpec = tween(300),
         label = "reqColor"
     )

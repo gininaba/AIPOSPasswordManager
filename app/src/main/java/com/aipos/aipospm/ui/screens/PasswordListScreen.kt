@@ -1,6 +1,5 @@
 package com.aipos.aipospm.ui.screens
 
-import android.content.ClipData
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,11 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,7 +40,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import com.aipos.aipospm.ui.components.CategoryPill
+import com.aipos.aipospm.ui.components.StatusPill
 import com.aipos.aipospm.ui.components.VaultIconRegistry
+import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.components.getCategoryColors
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -83,9 +83,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,12 +109,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import com.aipos.aipospm.data.VaultPreferencesManager
-import com.aipos.aipospm.ui.components.bounceClick
 import com.aipos.aipospm.ui.components.dragReorderPointerInput
 import com.aipos.aipospm.ui.components.pressScale
 import com.aipos.aipospm.ui.components.rememberDragReorderState
 import com.aipos.aipospm.security.ClipboardHelper
 import androidx.compose.ui.platform.LocalContext
+
+private val PasswordCardShape = RoundedCornerShape(16.dp)
+private val PasswordAvatarShape = RoundedCornerShape(12.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -213,26 +215,25 @@ fun PasswordListContent(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Search Bar & Sort Button Row
+            // Material 3 Pill Search Bar & Sort Button Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Card(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                    )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     BasicTextField(
                         value = searchQuery,
                         onValueChange = { passwordViewModel.updateSearchQuery(it) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
@@ -245,32 +246,38 @@ fun PasswordListContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Search,
-                                    contentDescription = "Search",
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Box(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 10.dp)
+                                ) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
                                             text = "Search passwords...",
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     innerTextField()
                                 }
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
-                                        onClick = { passwordViewModel.updateSearchQuery("") },
-                                        modifier = Modifier.size(24.dp)
+                                        onClick = { passwordViewModel.updateSearchQuery("") }
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Clear,
-                                            contentDescription = "Clear",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            contentDescription = "Clear search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
+                                } else {
+                                    Spacer(modifier = Modifier.width(12.dp))
                                 }
                             }
                         }
@@ -281,11 +288,11 @@ fun PasswordListContent(
                     onClick = { showSortSheet = true },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(
                             if (sortOption != SortOption.UPDATED_DESC || pinFavorites)
                                 MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
                         )
                 ) {
                     Icon(
@@ -498,15 +505,22 @@ fun PasswordListContent(
                     }
                 )
 
-                androidx.compose.runtime.LaunchedEffect(passwords) {
-                    if (!dragState.isDragging) {
+                androidx.compose.runtime.LaunchedEffect(passwords, isCustomReorderEnabled) {
+                    if (isCustomReorderEnabled && !dragState.isDragging) {
                         displayPasswords.clear()
                         displayPasswords.addAll(passwords)
                     }
                 }
 
-                val activeList = if (displayPasswords.isNotEmpty() || passwords.isEmpty()) displayPasswords else passwords
-                val favoriteCount = remember(activeList.toList()) { activeList.count { it.isFavorite } }
+                // Use passwords directly outside Custom Order mode (zero SnapshotStateList copy overhead)
+                val activeList: List<PasswordEntry> = if (isCustomReorderEnabled && displayPasswords.isNotEmpty()) {
+                    displayPasswords
+                } else {
+                    passwords
+                }
+                val favoriteCount = remember(passwords, displayPasswords.size, pinFavorites) {
+                    if (pinFavorites) activeList.count { it.isFavorite } else 0
+                }
                 val nonFavoriteCount = activeList.size - favoriteCount
                 val hasBoth = pinFavorites && favoriteCount > 0 && nonFavoriteCount > 0
 
@@ -522,11 +536,17 @@ fun PasswordListContent(
                     itemsIndexed(
                         items = activeList,
                         key = { _, it -> it.id },
-                        contentType = { _, _ -> "password_item" }
+                        contentType = { index, entry ->
+                            val isHeaderRow = hasBoth && (
+                                (index == 0 && entry.isFavorite) ||
+                                    (!entry.isFavorite && (index == 0 || activeList[index - 1].isFavorite))
+                                )
+                            if (isHeaderRow) "password_header_item" else "password_item"
+                        }
                     ) { index, entry ->
                         val isFirstFavorite = hasBoth && index == 0 && entry.isFavorite
                         val isFirstNonFavorite = hasBoth && !entry.isFavorite && (index == 0 || activeList[index - 1].isFavorite)
-                        val isBeingDragged = dragState.draggingItemKey == entry.id
+                        val isBeingDragged = isCustomReorderEnabled && dragState.draggingItemKey == entry.id
 
                         val isBreached = entry.id in compromisedPasswordIds
                         val isReused = entry.id in reusedPasswordIds
@@ -535,114 +555,156 @@ fun PasswordListContent(
                         val canMoveDown = isCustomReorderEnabled && index < activeList.size - 1 &&
                             (!pinFavorites || entry.isFavorite == activeList[index + 1].isFavorite)
 
-                        Column(
-                            modifier = Modifier
+                        val itemModifier = if (isBeingDragged) {
+                            Modifier
                                 .fillMaxWidth()
-                                .then(if (isBeingDragged) Modifier.zIndex(1f) else Modifier.animateItem())
+                                .zIndex(1f)
                                 .graphicsLayer {
-                                    if (isBeingDragged) {
-                                        translationY = dragState.draggingItemOffset
-                                        scaleX = 1.02f
-                                        scaleY = 1.02f
-                                        shadowElevation = 12f
-                                    }
+                                    translationY = dragState.draggingItemOffset
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                    shadowElevation = 12f
                                 }
-                        ) {
-                            if (isFirstFavorite) {
-                                VaultSectionHeader(
-                                    title = "Favorites",
-                                    count = favoriteCount,
-                                    icon = Icons.Default.Star,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            } else if (isFirstNonFavorite) {
-                                VaultSectionHeader(
-                                    title = "All Passwords",
-                                    count = nonFavoriteCount,
-                                    icon = Icons.Default.Password,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        } else if (isCustomReorderEnabled) {
+                            Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
 
-                            val cardContent: @Composable () -> Unit = {
-                                PasswordCard(
-                                    entry = entry,
-                                    categoryName = categoryMap[entry.categoryId]?.name,
-                                    isBreached = isBreached,
-                                    isReused = isReused,
-                                    onClick = { onNavigateToDetail(entry.id) },
-                                    onFavoriteClick = { passwordViewModel.toggleFavorite(entry) },
-                                    onCopyUsername = {
-                                        ClipboardHelper.copyAndScheduleClear(context, "Username", entry.username)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Username copied (clears in 30s)")
+                        val onItemClick = remember(entry.id) { { onNavigateToDetail(entry.id) } }
+                        val onFavoriteClick = remember(entry) { { passwordViewModel.toggleFavorite(entry) } }
+                        val onCopyUsername = remember(entry.id, entry.username) {
+                            {
+                                ClipboardHelper.copyAndScheduleClear(context, "Username", entry.username)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Username copied (clears in 30s)")
+                                }
+                                Unit
+                            }
+                        }
+
+                        val onMoveUp = if (canMoveUp) {
+                            { passwordViewModel.movePassword(activeList.toList(), index, -1) }
+                        } else null
+                        val onMoveDown = if (canMoveDown) {
+                            { passwordViewModel.movePassword(activeList.toList(), index, 1) }
+                        } else null
+                        val categoryName = categoryMap[entry.categoryId]?.name
+
+                        if (!isFirstFavorite && !isFirstNonFavorite && !swipeToDeleteEnabled) {
+                            PasswordCard(
+                                entry = entry,
+                                categoryName = categoryName,
+                                isBreached = isBreached,
+                                isReused = isReused,
+                                onClick = onItemClick,
+                                onFavoriteClick = onFavoriteClick,
+                                onCopyUsername = onCopyUsername,
+                                onMoveUp = onMoveUp,
+                                onMoveDown = onMoveDown,
+                                modifier = itemModifier
+                            )
+                        } else {
+                            Column(modifier = itemModifier) {
+                                if (isFirstFavorite) {
+                                    VaultSectionHeader(
+                                        title = "Favorites",
+                                        count = favoriteCount,
+                                        icon = Icons.Default.Star,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                } else if (isFirstNonFavorite) {
+                                    VaultSectionHeader(
+                                        title = "All Passwords",
+                                        count = nonFavoriteCount,
+                                        icon = Icons.Default.Password,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                if (swipeToDeleteEnabled) {
+                                    @Suppress("DEPRECATION")
+                                    val dismissState = rememberSwipeToDismissBoxState(
+                                        positionalThreshold = { distance -> distance * 0.5f },
+                                        confirmValueChange = { dismissValue ->
+                                            if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
+                                                passwordViewModel.deletePassword(entry)
+                                                scope.launch {
+                                                    val result = snackbarHostState.showSnackbar(
+                                                        message = "Password '${entry.title}' deleted",
+                                                        actionLabel = "Undo"
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        passwordViewModel.restorePassword(entry)
+                                                    }
+                                                }
+                                                true
+                                            } else false
                                         }
-                                    },
-                                    onMoveUp = if (canMoveUp) {
-                                        { passwordViewModel.movePassword(activeList.toList(), index, -1) }
-                                    } else null,
-                                    onMoveDown = if (canMoveDown) {
-                                        { passwordViewModel.movePassword(activeList.toList(), index, 1) }
-                                    } else null
-                                )
-                            }
+                                    )
 
-                            if (swipeToDeleteEnabled) {
-                                @Suppress("DEPRECATION")
-                                val dismissState = rememberSwipeToDismissBoxState(
-                                    positionalThreshold = { distance -> distance * 0.5f },
-                                    confirmValueChange = { dismissValue ->
-                                        if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
-                                            passwordViewModel.deletePassword(entry)
-                                            scope.launch {
-                                                val result = snackbarHostState.showSnackbar(
-                                                    message = "Password '${entry.title}' deleted",
-                                                    actionLabel = "Undo"
-                                                )
-                                                if (result == SnackbarResult.ActionPerformed) {
-                                                    passwordViewModel.restorePassword(entry)
+                                    SwipeToDismissBox(
+                                        state = dismissState,
+                                        backgroundContent = {
+                                            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart ||
+                                                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .padding(vertical = 4.dp)
+                                                        .clip(PasswordCardShape)
+                                                        .background(
+                                                            Brush.horizontalGradient(
+                                                                colors = listOf(
+                                                                    Color.Transparent,
+                                                                    DangerRed.copy(alpha = 0.15f)
+                                                                )
+                                                            )
+                                                        ),
+                                                    contentAlignment = Alignment.CenterEnd
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Delete",
+                                                        tint = DangerRed,
+                                                        modifier = Modifier
+                                                            .padding(end = 16.dp)
+                                                            .size(24.dp)
+                                                    )
                                                 }
                                             }
-                                            true
-                                        } else false
+                                        },
+                                        enableDismissFromStartToEnd = false,
+                                        enableDismissFromEndToStart = !dragState.isDragging
+                                    ) {
+                                        PasswordCard(
+                                            entry = entry,
+                                            categoryName = categoryName,
+                                            isBreached = isBreached,
+                                            isReused = isReused,
+                                            onClick = onItemClick,
+                                            onFavoriteClick = onFavoriteClick,
+                                            onCopyUsername = onCopyUsername,
+                                            onMoveUp = onMoveUp,
+                                            onMoveDown = onMoveDown
+                                        )
                                     }
-                                )
-
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    backgroundContent = {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(vertical = 4.dp)
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        colors = listOf(
-                                                            Color.Transparent,
-                                                            DangerRed.copy(alpha = 0.15f)
-                                                        )
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.CenterEnd
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete",
-                                                tint = DangerRed,
-                                                modifier = Modifier
-                                                    .padding(end = 16.dp)
-                                                    .size(24.dp)
-                                            )
-                                        }
-                                    },
-                                    enableDismissFromStartToEnd = false,
-                                    enableDismissFromEndToStart = !dragState.isDragging
-                                ) {
-                                    cardContent()
+                                } else {
+                                    PasswordCard(
+                                        entry = entry,
+                                        categoryName = categoryName,
+                                        isBreached = isBreached,
+                                        isReused = isReused,
+                                        onClick = onItemClick,
+                                        onFavoriteClick = onFavoriteClick,
+                                        onCopyUsername = onCopyUsername,
+                                        onMoveUp = onMoveUp,
+                                        onMoveDown = onMoveDown
+                                    )
                                 }
-                            } else {
-                                cardContent()
                             }
                         }
                     }
@@ -662,99 +724,89 @@ private fun PasswordCard(
     onFavoriteClick: () -> Unit,
     onCopyUsername: () -> Unit,
     onMoveUp: (() -> Unit)? = null,
-    onMoveDown: (() -> Unit)? = null
+    onMoveDown: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
+    val semantic = MaterialTheme.semanticColors
     val barColor = when {
-        isBreached -> DangerRed
-        isReused -> WarningAmber
+        isBreached -> semantic.danger
+        isReused -> semantic.warning
         else -> MaterialTheme.colorScheme.primary
     }
     val borderStroke = when {
-        isBreached -> BorderStroke(1.dp, DangerRed.copy(alpha = 0.5f))
-        isReused -> BorderStroke(1.dp, WarningAmber.copy(alpha = 0.5f))
+        isBreached -> BorderStroke(1.dp, semantic.danger.copy(alpha = 0.45f))
+        isReused -> BorderStroke(1.dp, semantic.warning.copy(alpha = 0.45f))
         else -> null
     }
 
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .bounceClick(onClick),
-        shape = RoundedCornerShape(16.dp),
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = PasswordCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
-        border = borderStroke,
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        border = borderStroke
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .drawBehind {
+                    drawRect(
+                        color = barColor,
+                        size = Size(4.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 16.dp, top = 10.dp, end = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left accent bar
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(barColor)
-            )
-
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Icon
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = when {
-                            isBreached -> DangerRed.copy(alpha = 0.12f)
-                            isReused -> WarningAmber.copy(alpha = 0.15f)
-                            else -> MaterialTheme.colorScheme.primaryContainer
-                        }
-                    )
+            // Lightweight tonal avatar tile (single-pass layout, zero nested Cards, zero IntrinsicSize.Min)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(PasswordAvatarShape)
+                        .background(
+                            when {
+                                isBreached -> semantic.dangerContainer
+                                isReused -> semantic.warningContainer
+                                else -> MaterialTheme.colorScheme.primaryContainer
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier.size(44.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            isBreached -> {
+                    when {
+                        isBreached -> {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = "Compromised",
+                                tint = semantic.onDangerContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        isReused -> {
+                            Icon(
+                                imageVector = Icons.Default.Repeat,
+                                contentDescription = "Reused",
+                                tint = semantic.onWarningContainer,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        else -> {
+                            val customIcon = VaultIconRegistry.getIcon(entry.icon)
+                            if (customIcon != null) {
                                 Icon(
-                                    imageVector = Icons.Default.Shield,
-                                    contentDescription = "Breached",
-                                    tint = DangerRed,
+                                    imageVector = customIcon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(22.dp)
                                 )
-                            }
-                            isReused -> {
-                                Icon(
-                                    imageVector = Icons.Default.Repeat,
-                                    contentDescription = "Reused",
-                                    tint = WarningAmber,
-                                    modifier = Modifier.size(22.dp)
+                            } else {
+                                Text(
+                                    text = entry.title.take(1).uppercase(),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                            }
-                            else -> {
-                                val customIcon = VaultIconRegistry.getIcon(entry.icon)
-                                if (customIcon != null) {
-                                    Icon(
-                                        imageVector = customIcon,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                } else {
-                                    Text(
-                                        text = entry.title.take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
                             }
                         }
                     }
@@ -788,8 +840,11 @@ private fun PasswordCard(
                             )
                         }
                     } else if (entry.notes.isNotBlank()) {
+                        val notePreview = remember(entry.notes) {
+                            entry.notes.lineSequence().firstOrNull()?.trim().orEmpty()
+                        }
                         Text(
-                            text = entry.notes.lineSequence().firstOrNull()?.trim().orEmpty(),
+                            text = notePreview,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -797,119 +852,64 @@ private fun PasswordCard(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier.padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (isBreached) {
-                            Card(
-                                shape = RoundedCornerShape(6.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = DangerRed.copy(alpha = 0.12f)
+                    val showNoteBadge = !isBreached && !isReused && entry.username.isBlank() && entry.notes.isNotBlank()
+                    if (isBreached || isReused || showNoteBadge || categoryName != null) {
+                        Row(
+                            modifier = Modifier.padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isBreached) {
+                                StatusPill(
+                                    text = "Compromised",
+                                    containerColor = semantic.dangerContainer,
+                                    contentColor = semantic.onDangerContainer,
+                                    icon = Icons.Default.Shield,
+                                    bold = true
                                 )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Shield,
-                                        contentDescription = null,
-                                        tint = DangerRed,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "Compromised",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = DangerRed,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        } else if (isReused) {
-                            Card(
-                                shape = RoundedCornerShape(6.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = WarningAmber.copy(alpha = 0.15f)
+                            } else if (isReused) {
+                                StatusPill(
+                                    text = "Reused",
+                                    containerColor = semantic.warningContainer,
+                                    contentColor = semantic.onWarningContainer,
+                                    icon = Icons.Default.Repeat,
+                                    bold = true
                                 )
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Repeat,
-                                        contentDescription = null,
-                                        tint = WarningAmber,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
-                                    Text(
-                                        text = "Reused",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = WarningAmber,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        } else if (entry.username.isBlank() && entry.notes.isNotBlank()) {
-                            Card(
-                                shape = RoundedCornerShape(6.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                )
-                            ) {
-                                Text(
+                            } else if (showNoteBadge) {
+                                StatusPill(
                                     text = "Note",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontWeight = FontWeight.Medium
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
-                        }
 
-                        if (categoryName != null) {
-                            val (containerColor, contentColor) = getCategoryColors(categoryName)
-                            Card(
-                                shape = RoundedCornerShape(6.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = containerColor
-                                )
-                            ) {
-                                Text(
-                                    text = categoryName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = contentColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontWeight = FontWeight.Medium
-                                )
+                            if (categoryName != null) {
+                                CategoryPill(categoryName = categoryName)
                             }
                         }
                     }
                 }
 
+                // 48dp accessible touch targets (Material 3 default IconButton sizing)
                 if (entry.username.isNotBlank()) {
-                    IconButton(onClick = onCopyUsername, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onCopyUsername) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
                             contentDescription = "Copy username",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.outline
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
-                IconButton(onClick = onFavoriteClick, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onFavoriteClick) {
                     Icon(
                         imageVector = if (entry.isFavorite) Icons.Default.Star
                         else Icons.Default.StarBorder,
-                        contentDescription = "Favorite",
-                        modifier = Modifier.size(18.dp),
+                        contentDescription = if (entry.isFavorite) "Remove from favorites" else "Add to favorites",
+                        modifier = Modifier.size(20.dp),
                         tint = if (entry.isFavorite) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.outline
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -944,7 +944,6 @@ private fun PasswordCard(
                         }
                     }
                 }
-            }
         }
     }
 }

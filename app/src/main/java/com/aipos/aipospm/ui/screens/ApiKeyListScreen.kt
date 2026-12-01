@@ -1,6 +1,5 @@
 package com.aipos.aipospm.ui.screens
 
-import android.content.ClipData
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,11 +7,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +41,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.rememberModalBottomSheetState
 import com.aipos.aipospm.data.SortOption
 import com.aipos.aipospm.ui.components.SortBottomSheet
+import com.aipos.aipospm.ui.components.CategoryPill
 import com.aipos.aipospm.ui.components.VaultIconRegistry
 import com.aipos.aipospm.ui.components.VaultSectionHeader
 import com.aipos.aipospm.ui.components.getCategoryColors
@@ -78,9 +76,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -102,12 +100,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
 import com.aipos.aipospm.data.VaultPreferencesManager
-import com.aipos.aipospm.ui.components.bounceClick
 import com.aipos.aipospm.ui.components.dragReorderPointerInput
 import com.aipos.aipospm.ui.components.pressScale
 import com.aipos.aipospm.ui.components.rememberDragReorderState
 import com.aipos.aipospm.security.ClipboardHelper
 import androidx.compose.ui.platform.LocalContext
+
+private val ApiKeyCardShape = RoundedCornerShape(16.dp)
+private val ApiKeyAvatarShape = RoundedCornerShape(12.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -200,26 +200,25 @@ fun ApiKeyListContent(
         Column(
             modifier = Modifier.fillMaxSize()
         ) {
-            // Search Bar & Sort Button Row
+            // Material 3 Pill Search Bar & Sort Button Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Card(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                    )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
                     BasicTextField(
                         value = searchQuery,
                         onValueChange = { apiKeyViewModel.updateSearchQuery(it) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                         textStyle = MaterialTheme.typography.bodyLarge.copy(
                             color = MaterialTheme.colorScheme.onSurface
                         ),
@@ -232,32 +231,38 @@ fun ApiKeyListContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Search,
-                                    contentDescription = "Search",
+                                    contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Box(modifier = Modifier.weight(1f)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(vertical = 10.dp)
+                                ) {
                                     if (searchQuery.isEmpty()) {
                                         Text(
                                             text = "Search API keys...",
                                             style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     innerTextField()
                                 }
                                 if (searchQuery.isNotEmpty()) {
                                     IconButton(
-                                        onClick = { apiKeyViewModel.updateSearchQuery("") },
-                                        modifier = Modifier.size(24.dp)
+                                        onClick = { apiKeyViewModel.updateSearchQuery("") }
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Clear,
-                                            contentDescription = "Clear",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            contentDescription = "Clear search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
+                                } else {
+                                    Spacer(modifier = Modifier.width(12.dp))
                                 }
                             }
                         }
@@ -268,11 +273,11 @@ fun ApiKeyListContent(
                     onClick = { showSortSheet = true },
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(
                             if (sortOption != SortOption.UPDATED_DESC || pinFavorites)
                                 MaterialTheme.colorScheme.secondaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
                         )
                 ) {
                     Icon(
@@ -380,15 +385,21 @@ fun ApiKeyListContent(
                     }
                 )
 
-                androidx.compose.runtime.LaunchedEffect(apiKeys) {
-                    if (!dragState.isDragging) {
+                androidx.compose.runtime.LaunchedEffect(apiKeys, isCustomReorderEnabled) {
+                    if (isCustomReorderEnabled && !dragState.isDragging) {
                         displayApiKeys.clear()
                         displayApiKeys.addAll(apiKeys)
                     }
                 }
 
-                val activeList = if (displayApiKeys.isNotEmpty() || apiKeys.isEmpty()) displayApiKeys else apiKeys
-                val favoriteCount = remember(activeList.toList()) { activeList.count { it.isFavorite } }
+                val activeList: List<ApiKeyEntry> = if (isCustomReorderEnabled && displayApiKeys.isNotEmpty()) {
+                    displayApiKeys
+                } else {
+                    apiKeys
+                }
+                val favoriteCount = remember(apiKeys, displayApiKeys.size, pinFavorites) {
+                    if (pinFavorites) activeList.count { it.isFavorite } else 0
+                }
                 val nonFavoriteCount = activeList.size - favoriteCount
                 val hasBoth = pinFavorites && favoriteCount > 0 && nonFavoriteCount > 0
 
@@ -404,122 +415,166 @@ fun ApiKeyListContent(
                     itemsIndexed(
                         items = activeList,
                         key = { _, it -> it.id },
-                        contentType = { _, _ -> "api_key_item" }
+                        contentType = { index, entry ->
+                            val isHeaderRow = hasBoth && (
+                                (index == 0 && entry.isFavorite) ||
+                                    (!entry.isFavorite && (index == 0 || activeList[index - 1].isFavorite))
+                                )
+                            if (isHeaderRow) "api_key_header_item" else "api_key_item"
+                        }
                     ) { index, entry ->
                         val isFirstFavorite = hasBoth && index == 0 && entry.isFavorite
                         val isFirstNonFavorite = hasBoth && !entry.isFavorite && (index == 0 || activeList[index - 1].isFavorite)
-                        val isBeingDragged = dragState.draggingItemKey == entry.id
+                        val isBeingDragged = isCustomReorderEnabled && dragState.draggingItemKey == entry.id
 
                         val canMoveUp = isCustomReorderEnabled && index > 0 &&
                             (!pinFavorites || entry.isFavorite == activeList[index - 1].isFavorite)
                         val canMoveDown = isCustomReorderEnabled && index < activeList.size - 1 &&
                             (!pinFavorites || entry.isFavorite == activeList[index + 1].isFavorite)
 
-                        Column(
-                            modifier = Modifier
+                        val itemModifier = if (isBeingDragged) {
+                            Modifier
                                 .fillMaxWidth()
-                                .then(if (isBeingDragged) Modifier.zIndex(1f) else Modifier.animateItem())
+                                .zIndex(1f)
                                 .graphicsLayer {
-                                    if (isBeingDragged) {
-                                        translationY = dragState.draggingItemOffset
-                                        scaleX = 1.02f
-                                        scaleY = 1.02f
-                                        shadowElevation = 12f
-                                    }
+                                    translationY = dragState.draggingItemOffset
+                                    scaleX = 1.02f
+                                    scaleY = 1.02f
+                                    shadowElevation = 12f
                                 }
-                        ) {
-                            if (isFirstFavorite) {
-                                VaultSectionHeader(
-                                    title = "Favorites",
-                                    count = favoriteCount,
-                                    icon = Icons.Default.Star,
-                                    tint = MaterialTheme.colorScheme.secondary
-                                )
-                            } else if (isFirstNonFavorite) {
-                                VaultSectionHeader(
-                                    title = "All API Keys",
-                                    count = nonFavoriteCount,
-                                    icon = Icons.Default.VpnKey,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        } else if (isCustomReorderEnabled) {
+                            Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
 
-                            val cardContent: @Composable () -> Unit = {
-                                ApiKeyCard(
-                                    entry = entry,
-                                    categoryName = categoryMap[entry.categoryId]?.name,
-                                    onClick = { onNavigateToDetail(entry.id) },
-                                    onFavoriteClick = { apiKeyViewModel.toggleFavorite(entry) },
-                                    onCopyName = {
-                                        ClipboardHelper.copyAndScheduleClear(context, "Service Name", entry.serviceName)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar("Service name copied (clears in 30s)")
+                        val onItemClick = remember(entry.id) { { onNavigateToDetail(entry.id) } }
+                        val onFavoriteClick = remember(entry) { { apiKeyViewModel.toggleFavorite(entry) } }
+                        val onCopyName = remember(entry.id, entry.serviceName) {
+                            {
+                                ClipboardHelper.copyAndScheduleClear(context, "Service Name", entry.serviceName)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Service name copied (clears in 30s)")
+                                }
+                                Unit
+                            }
+                        }
+
+                        val onMoveUp = if (canMoveUp) {
+                            { apiKeyViewModel.moveApiKey(activeList.toList(), index, -1) }
+                        } else null
+                        val onMoveDown = if (canMoveDown) {
+                            { apiKeyViewModel.moveApiKey(activeList.toList(), index, 1) }
+                        } else null
+                        val categoryName = categoryMap[entry.categoryId]?.name
+
+                        if (!isFirstFavorite && !isFirstNonFavorite && !swipeToDeleteEnabled) {
+                            ApiKeyCard(
+                                entry = entry,
+                                categoryName = categoryName,
+                                onClick = onItemClick,
+                                onFavoriteClick = onFavoriteClick,
+                                onCopyName = onCopyName,
+                                onMoveUp = onMoveUp,
+                                onMoveDown = onMoveDown,
+                                modifier = itemModifier
+                            )
+                        } else {
+                            Column(modifier = itemModifier) {
+                                if (isFirstFavorite) {
+                                    VaultSectionHeader(
+                                        title = "Favorites",
+                                        count = favoriteCount,
+                                        icon = Icons.Default.Star,
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                } else if (isFirstNonFavorite) {
+                                    VaultSectionHeader(
+                                        title = "All API Keys",
+                                        count = nonFavoriteCount,
+                                        icon = Icons.Default.VpnKey,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                if (swipeToDeleteEnabled) {
+                                    @Suppress("DEPRECATION")
+                                    val dismissState = rememberSwipeToDismissBoxState(
+                                        positionalThreshold = { distance -> distance * 0.5f },
+                                        confirmValueChange = { dismissValue ->
+                                            if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
+                                                apiKeyViewModel.deleteApiKey(entry)
+                                                scope.launch {
+                                                    val result = snackbarHostState.showSnackbar(
+                                                        message = "API key '${entry.serviceName}' deleted",
+                                                        actionLabel = "Undo"
+                                                    )
+                                                    if (result == SnackbarResult.ActionPerformed) {
+                                                        apiKeyViewModel.restoreApiKey(entry)
+                                                    }
+                                                }
+                                                true
+                                            } else false
                                         }
-                                    },
-                                    onMoveUp = if (canMoveUp) {
-                                        { apiKeyViewModel.moveApiKey(activeList.toList(), index, -1) }
-                                    } else null,
-                                    onMoveDown = if (canMoveDown) {
-                                        { apiKeyViewModel.moveApiKey(activeList.toList(), index, 1) }
-                                    } else null
-                                )
-                            }
+                                    )
 
-                            if (swipeToDeleteEnabled) {
-                                @Suppress("DEPRECATION")
-                                val dismissState = rememberSwipeToDismissBoxState(
-                                    positionalThreshold = { distance -> distance * 0.5f },
-                                    confirmValueChange = { dismissValue ->
-                                        if (dismissValue == SwipeToDismissBoxValue.EndToStart) {
-                                            apiKeyViewModel.deleteApiKey(entry)
-                                            scope.launch {
-                                                val result = snackbarHostState.showSnackbar(
-                                                    message = "API key '${entry.serviceName}' deleted",
-                                                    actionLabel = "Undo"
-                                                )
-                                                if (result == SnackbarResult.ActionPerformed) {
-                                                    apiKeyViewModel.restoreApiKey(entry)
+                                    SwipeToDismissBox(
+                                        state = dismissState,
+                                        backgroundContent = {
+                                            if (dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart ||
+                                                dismissState.targetValue == SwipeToDismissBoxValue.EndToStart
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .clip(ApiKeyCardShape)
+                                                        .background(
+                                                            Brush.horizontalGradient(
+                                                                colors = listOf(
+                                                                    Color.Transparent,
+                                                                    DangerRed.copy(alpha = 0.15f)
+                                                                )
+                                                            )
+                                                        ),
+                                                    contentAlignment = Alignment.CenterEnd
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = "Delete",
+                                                        tint = DangerRed,
+                                                        modifier = Modifier
+                                                            .padding(end = 16.dp)
+                                                            .size(24.dp)
+                                                    )
                                                 }
                                             }
-                                            true
-                                        } else false
+                                        },
+                                        enableDismissFromStartToEnd = false,
+                                        enableDismissFromEndToStart = !dragState.isDragging
+                                    ) {
+                                        ApiKeyCard(
+                                            entry = entry,
+                                            categoryName = categoryName,
+                                            onClick = onItemClick,
+                                            onFavoriteClick = onFavoriteClick,
+                                            onCopyName = onCopyName,
+                                            onMoveUp = onMoveUp,
+                                            onMoveDown = onMoveDown
+                                        )
                                     }
-                                )
-
-                                SwipeToDismissBox(
-                                    state = dismissState,
-                                    backgroundContent = {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(
-                                                    Brush.horizontalGradient(
-                                                        colors = listOf(
-                                                            Color.Transparent,
-                                                            DangerRed.copy(alpha = 0.15f)
-                                                        )
-                                                    )
-                                                ),
-                                            contentAlignment = Alignment.CenterEnd
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Delete,
-                                                contentDescription = "Delete",
-                                                tint = DangerRed,
-                                                modifier = Modifier
-                                                    .padding(end = 16.dp)
-                                                    .size(24.dp)
-                                            )
-                                        }
-                                    },
-                                    enableDismissFromStartToEnd = false,
-                                    enableDismissFromEndToStart = !dragState.isDragging
-                                ) {
-                                    cardContent()
+                                } else {
+                                    ApiKeyCard(
+                                        entry = entry,
+                                        categoryName = categoryName,
+                                        onClick = onItemClick,
+                                        onFavoriteClick = onFavoriteClick,
+                                        onCopyName = onCopyName,
+                                        onMoveUp = onMoveUp,
+                                        onMoveDown = onMoveDown
+                                    )
                                 }
-                            } else {
-                                cardContent()
                             }
                         }
                     }
@@ -537,56 +592,44 @@ private fun ApiKeyCard(
     onFavoriteClick: () -> Unit,
     onCopyName: () -> Unit,
     onMoveUp: (() -> Unit)? = null,
-    onMoveDown: (() -> Unit)? = null
+    onMoveDown: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
+    val barColor = MaterialTheme.colorScheme.secondary
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .bounceClick(onClick),
-        shape = RoundedCornerShape(16.dp),
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = ApiKeyCardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+        )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min),
+                .drawBehind {
+                    drawRect(
+                        color = barColor,
+                        size = Size(4.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 16.dp, top = 10.dp, end = 6.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left accent bar (secondary/indigo color)
             Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.secondary)
-            )
-
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp, top = 14.dp, end = 12.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Card(
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
-                    )
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(ApiKeyAvatarShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier.size(44.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val iconVector = VaultIconRegistry.getIcon(entry.icon) ?: Icons.Default.VpnKey
-                        Icon(
-                            imageVector = iconVector,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
+                    val iconVector = VaultIconRegistry.getIcon(entry.icon) ?: Icons.Default.VpnKey
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
@@ -609,42 +652,29 @@ private fun ApiKeyCard(
                         )
                     }
                     if (categoryName != null) {
-                        val (containerColor, contentColor) = getCategoryColors(categoryName)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Card(
-                            shape = RoundedCornerShape(6.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = containerColor
-                            )
-                        ) {
-                            Text(
-                                text = categoryName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        CategoryPill(categoryName = categoryName)
                     }
                 }
 
-                IconButton(onClick = onCopyName, modifier = Modifier.size(36.dp)) {
+                // 48dp accessible touch targets (Material 3 default IconButton sizing)
+                IconButton(onClick = onCopyName) {
                     Icon(
                         imageVector = Icons.Default.ContentCopy,
-                        contentDescription = "Copy",
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.outline
+                        contentDescription = "Copy service name",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
-                IconButton(onClick = onFavoriteClick, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onFavoriteClick) {
                     Icon(
                         imageVector = if (entry.isFavorite) Icons.Default.Star
                         else Icons.Default.StarBorder,
-                        contentDescription = "Favorite",
-                        modifier = Modifier.size(18.dp),
+                        contentDescription = if (entry.isFavorite) "Remove from favorites" else "Add to favorites",
+                        modifier = Modifier.size(20.dp),
                         tint = if (entry.isFavorite) MaterialTheme.colorScheme.secondary
-                        else MaterialTheme.colorScheme.outline
+                        else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -679,7 +709,6 @@ private fun ApiKeyCard(
                         }
                     }
                 }
-            }
         }
     }
 }

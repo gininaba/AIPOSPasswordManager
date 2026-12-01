@@ -95,7 +95,8 @@ data class VaultIconItem(
 
 object VaultIconRegistry {
 
-    val ALL_ICONS: List<VaultIconItem> = listOf(
+    val ALL_ICONS: List<VaultIconItem> by lazy {
+        listOf(
         // Developer & Cloud — Ideal for API Keys & developer services
         VaultIconItem("api", "API", Icons.Default.Api, VaultIconCategory.DEVELOPER),
         VaultIconItem("key", "Key", Icons.Default.VpnKey, VaultIconCategory.DEVELOPER),
@@ -178,17 +179,20 @@ object VaultIconRegistry {
         VaultIconItem("notifications", "Alert / News", Icons.Default.Notifications, VaultIconCategory.GENERAL),
         VaultIconItem("flag", "Flag / Priority", Icons.Default.Flag, VaultIconCategory.GENERAL),
         VaultIconItem("lightbulb", "Idea / Notes", Icons.Default.Lightbulb, VaultIconCategory.GENERAL)
-    )
+        )
+    }
 
-    private val iconMap: Map<String, VaultIconItem> = ALL_ICONS.associateBy { it.id }
+    private val iconMap: Map<String, VaultIconItem> by lazy {
+        ALL_ICONS.associateBy { it.id }
+    }
 
     fun getIcon(id: String?): ImageVector? {
-        if (id == null) return null
+        if (id.isNullOrBlank()) return null
         return iconMap[id]?.icon
     }
 
     fun getIconItem(id: String?): VaultIconItem? {
-        if (id == null) return null
+        if (id.isNullOrBlank()) return null
         return iconMap[id]
     }
 }

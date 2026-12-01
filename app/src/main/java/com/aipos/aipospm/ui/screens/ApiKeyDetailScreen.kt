@@ -57,8 +57,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import com.aipos.aipospm.security.ClipboardHelper
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.theme.semanticColors
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -135,7 +138,11 @@ fun ApiKeyDetailScreen(
         )
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    val semantic = MaterialTheme.semanticColors
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("API Key Details", fontWeight = FontWeight.Bold) },
@@ -159,8 +166,10 @@ fun ApiKeyDetailScreen(
                         )
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
@@ -190,13 +199,16 @@ fun ApiKeyDetailScreen(
                 }
             }
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState())
+            AdaptiveCenteredBox(
+                modifier = Modifier.padding(padding),
+                maxWidth = 640.dp
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Title card
@@ -294,13 +306,12 @@ fun ApiKeyDetailScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             IconButton(
-                                onClick = { keyVisible = !keyVisible },
-                                modifier = Modifier.size(36.dp)
+                                onClick = { keyVisible = !keyVisible }
                             ) {
                                 Icon(
                                     imageVector = if (keyVisible) Icons.Default.VisibilityOff
                                     else Icons.Default.Visibility,
-                                    contentDescription = if (keyVisible) "Hide" else "Show",
+                                    contentDescription = if (keyVisible) "Hide API key" else "Show API key",
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -311,14 +322,13 @@ fun ApiKeyDetailScreen(
                                         snackbarHostState.showSnackbar("API key copied (clears in 30s)")
                                     }
                                     isKeyCopied = true
-                                },
-                                modifier = Modifier.size(36.dp)
+                                }
                             ) {
                                 Icon(
                                     imageVector = if (isKeyCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                                    contentDescription = if (isKeyCopied) "Copied" else "Copy",
+                                    contentDescription = if (isKeyCopied) "Copied" else "Copy API key",
                                     modifier = Modifier.size(20.dp),
-                                    tint = if (isKeyCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                    tint = if (isKeyCopied) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -397,6 +407,7 @@ fun ApiKeyDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))
+                }
             }
         }
     }

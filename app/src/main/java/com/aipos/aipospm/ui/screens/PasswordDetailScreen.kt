@@ -74,11 +74,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.aipos.aipospm.security.PasswordStrengthEvaluator
 import com.aipos.aipospm.security.TotpHelper
-import com.aipos.aipospm.ui.theme.DangerRed
-import com.aipos.aipospm.ui.theme.SecurityGreen
-import com.aipos.aipospm.ui.theme.WarningAmber
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.viewmodels.PasswordStrength
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aipos.aipospm.ui.viewmodels.PasswordViewModel
@@ -182,7 +182,11 @@ fun PasswordDetailScreen(
         )
     }
 
+    val semantic = MaterialTheme.semanticColors
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Password Details", fontWeight = FontWeight.Bold) },
@@ -206,8 +210,10 @@ fun PasswordDetailScreen(
                         )
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
@@ -237,13 +243,16 @@ fun PasswordDetailScreen(
                 }
             }
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 16.dp)
-                    .verticalScroll(rememberScrollState())
+            AdaptiveCenteredBox(
+                modifier = Modifier.padding(padding),
+                maxWidth = 640.dp
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // Title card with gradient background
@@ -397,13 +406,12 @@ fun PasswordDetailScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 IconButton(
-                                    onClick = { passwordVisible = !passwordVisible },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = { passwordVisible = !passwordVisible }
                                 ) {
                                     Icon(
                                         imageVector = if (passwordVisible) Icons.Default.VisibilityOff
                                         else Icons.Default.Visibility,
-                                        contentDescription = if (passwordVisible) "Hide" else "Show",
+                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -414,14 +422,13 @@ fun PasswordDetailScreen(
                                             snackbarHostState.showSnackbar("Password copied (clears in 30s)")
                                         }
                                         isPasswordCopied = true
-                                    },
-                                    modifier = Modifier.size(36.dp)
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = if (isPasswordCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                                        contentDescription = if (isPasswordCopied) "Copied" else "Copy",
+                                        contentDescription = if (isPasswordCopied) "Copied" else "Copy password",
                                         modifier = Modifier.size(20.dp),
-                                        tint = if (isPasswordCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                        tint = if (isPasswordCopied) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -617,7 +624,7 @@ fun PasswordDetailScreen(
 
                                 Spacer(modifier = Modifier.width(4.dp))
 
-                                // Copy button
+                                // Copy button (48dp touch target)
                                 IconButton(
                                     onClick = {
                                         ClipboardHelper.copyAndScheduleClear(context, "TOTP", totpCode)
@@ -625,14 +632,13 @@ fun PasswordDetailScreen(
                                             snackbarHostState.showSnackbar("2FA code copied (clears in 30s)")
                                         }
                                         isTotpCopied = true
-                                    },
-                                    modifier = Modifier.size(36.dp)
+                                    }
                                 ) {
                                     Icon(
                                         imageVector = if (isTotpCopied) Icons.Default.Check else Icons.Default.ContentCopy,
                                         contentDescription = if (isTotpCopied) "Copied" else "Copy TOTP",
                                         modifier = Modifier.size(20.dp),
-                                        tint = if (isTotpCopied) MaterialTheme.colorScheme.primary
+                                        tint = if (isTotpCopied) semantic.success
                                         else MaterialTheme.colorScheme.onTertiaryContainer
                                     )
                                 }
@@ -756,6 +762,7 @@ fun PasswordDetailScreen(
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))
+                }
             }
         }
     }
@@ -813,10 +820,7 @@ private fun DetailField(
                     modifier = Modifier.weight(1f)
                 )
                 if (onAction != null && actionIcon != null) {
-                    IconButton(
-                        onClick = onAction,
-                        modifier = Modifier.size(36.dp)
-                    ) {
+                    IconButton(onClick = onAction) {
                         Icon(
                             imageVector = actionIcon,
                             contentDescription = actionDescription,
@@ -829,14 +833,13 @@ private fun DetailField(
                     onClick = {
                         onCopy()
                         isCopied = true
-                    },
-                    modifier = Modifier.size(36.dp)
+                    }
                 ) {
                     Icon(
                         imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
                         contentDescription = if (isCopied) "Copied" else "Copy",
                         modifier = Modifier.size(20.dp),
-                        tint = if (isCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        tint = if (isCopied) MaterialTheme.semanticColors.success else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

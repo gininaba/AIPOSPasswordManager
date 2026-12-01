@@ -89,6 +89,44 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
+ * Pure validator enforcing strict caller and relying-party binding before returning
+ * decrypted credentials or WebAuthn assertions from [PasskeyAuthActivity].
+ */
+internal object CredentialRequestValidator {
+
+    /**
+     * Ensures a native Android PasswordCredential request comes from a non-origin native app
+     * whose package matches the selected [PasswordEntry].
+     */
+    fun isPasswordCallerAuthorized(
+        entry: PasswordEntry,
+        callingPackageName: String?,
+        isOriginPopulated: Boolean
+    ): Boolean {
+        if (isOriginPopulated || callingPackageName.isNullOrBlank()) return false
+        return AutofillMatcher.findMatches(
+            entries = listOf(entry),
+            webDomain = null,
+            packageName = callingPackageName
+        ).isNotEmpty()
+    }
+
+    /**
+     * Ensures the requested WebAuthn rpId is non-blank and matches the stored passkey's rpId
+     * (case-insensitive) before signing an assertion.
+     */
+    fun isPasskeyRpIdAuthorized(
+        requestedRpId: String?,
+        storedRpId: String
+    ): Boolean {
+        val cleanRequested = requestedRpId?.trim().orEmpty()
+        val cleanStored = storedRpId.trim()
+        if (cleanRequested.isEmpty() || cleanStored.isEmpty()) return false
+        return cleanRequested.equals(cleanStored, ignoreCase = true)
+    }
+}
+
+/**
  * Overlay authentication activity invoked by Android 14+ CredentialManager when creating
  * or signing in with an AIPOS Passkey or Saved Password. Enforces FLAG_SECURE and
  * BIOMETRIC_STRONG / Master Password verification before generating or decrypting credentials.
@@ -419,7 +457,8 @@ class PasskeyAuthActivity : FragmentActivity() {
     }
 
     private suspend fun handleGetPassword(passwordEntryId: Int) {
-        if (passwordEntryId <= 0) {
+        val providerRequest = PendingIntentHandler.retrieveProviderGetCredentialRequest(intent)
+        if (providerRequest == null || passwordEntryId <= 0) {
             finishWithGetError("Missing selected password entry")
             return
         }
@@ -428,6 +467,16 @@ class PasskeyAuthActivity : FragmentActivity() {
             val entry = withContext(Dispatchers.IO) {
                 database.passwordDao().getActivePasswordByIdSync(passwordEntryId)
             } ?: throw IllegalStateException("Selected password is no longer available")
+
+            val callingApp = providerRequest.callingAppInfo
+            if (!CredentialRequestValidator.isPasswordCallerAuthorized(
+                    entry = entry,
+                    callingPackageName = callingApp.packageName,
+                    isOriginPopulated = callingApp.isOriginPopulated()
+                )
+            ) {
+                throw SecurityException("Selected password does not match requesting app")
+            }
 
             val decryptedPassword = withContext(Dispatchers.Default) {
                 cryptoManager.decrypt(entry.encryptedPassword, entry.iv)
@@ -538,7 +587,11 @@ class PasskeyAuthActivity : FragmentActivity() {
                     ?: throw IllegalStateException("Selected passkey is no longer available")
 
                 val requestObj = JsonParser.parseString(getOption.requestJson).asJsonObject
-                val rpId = requestObj.getStringOrNull("rpId")?.trim().orEmpty().ifBlank { entry.rpId }
+                val requestedRpId = requestObj.getStringOrNull("rpId")?.trim()
+                if (!CredentialRequestValidator.isPasskeyRpIdAuthorized(requestedRpId, entry.rpId)) {
+                    throw SecurityException("Passkey relying party mismatch")
+                }
+                val rpId = entry.rpId.trim()
                 val challenge = requestObj.getStringOrNull("challenge")?.trim()
                     ?: throw IllegalArgumentException("Missing challenge in WebAuthn request")
 

@@ -139,7 +139,9 @@ class AutofillSessionAndSettingsBackupTest {
             apiKeySortOption = "NAME_ASC",
             apiKeyPinFavorites = false,
             swipeToDeleteEnabled = false,
-            autofillSavePromptEnabled = true
+            autofillSavePromptEnabled = true,
+            themeMode = "DARK",
+            dynamicColorEnabled = false
         )
         val payloadV8 = BackupPayload(
             version = 8,
@@ -158,6 +160,8 @@ class AutofillSessionAndSettingsBackupTest {
         assertEquals("CUSTOM", parsedV8.appSettings?.passwordSortOption)
         assertEquals(false, parsedV8.appSettings?.swipeToDeleteEnabled)
         assertEquals(true, parsedV8.appSettings?.autofillSavePromptEnabled)
+        assertEquals("DARK", parsedV8.appSettings?.themeMode)
+        assertEquals(false, parsedV8.appSettings?.dynamicColorEnabled)
 
         // Legacy v7 backup without appSettings must deserialize cleanly with null appSettings
         val legacyV7Json = """{"version":7,"categories":[],"passwords":[],"apiKeys":[],"passkeys":[]}"""
@@ -175,7 +179,7 @@ class AutofillSessionAndSettingsBackupTest {
         assertFalse(VaultPreferencesManager.shouldShowWhatsNew(lastSeenVersionCode = -1, currentVersionCode = 0))
 
         val latest = ReleaseChangelogCatalog.latestRelease()
-        assertEquals("1.7.0-beta.3", latest.versionName)
+        assertEquals("1.7.0-beta.4", latest.versionName)
         assertTrue(latest.highlights.isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.historicalReleases().isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.GITHUB_RELEASES_URL.startsWith("https://github.com/"))

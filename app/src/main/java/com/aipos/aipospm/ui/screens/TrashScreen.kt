@@ -68,8 +68,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aipos.aipospm.data.ApiKeyEntry
 import com.aipos.aipospm.data.PasskeyEntry
 import com.aipos.aipospm.data.PasswordEntry
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import com.aipos.aipospm.ui.theme.DangerRed
 import com.aipos.aipospm.ui.theme.WarningAmber
+import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.viewmodels.ApiKeyViewModel
 import com.aipos.aipospm.ui.viewmodels.PasskeyViewModel
 import com.aipos.aipospm.ui.viewmodels.PasswordViewModel
@@ -251,7 +254,10 @@ fun TrashScreen(
         )
     }
 
+    val topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(topBarScrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
                 title = { Text("Trash", fontWeight = FontWeight.Bold) },
@@ -266,23 +272,27 @@ fun TrashScreen(
                             Icon(
                                 imageVector = Icons.Default.DeleteSweep,
                                 contentDescription = "Empty Trash",
-                                tint = DangerRed
+                                tint = MaterialTheme.semanticColors.danger
                             )
                         }
                     }
                 },
+                scrollBehavior = topBarScrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
                 )
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+        AdaptiveCenteredBox(
+            modifier = Modifier.padding(padding),
+            maxWidth = 640.dp
         ) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
             // 30-Day Auto Purge Info Banner
             Card(
                 modifier = Modifier
@@ -433,6 +443,7 @@ fun TrashScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

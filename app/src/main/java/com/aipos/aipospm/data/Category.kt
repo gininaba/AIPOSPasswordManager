@@ -1,5 +1,6 @@
 package com.aipos.aipospm.data
 
+import androidx.compose.runtime.Immutable
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -9,6 +10,7 @@ enum class CategoryType {
     API_KEY
 }
 
+@Immutable
 @Entity(tableName = "categories")
 data class Category(
     @PrimaryKey(autoGenerate = true)
