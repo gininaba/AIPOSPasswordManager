@@ -1,18 +1,26 @@
-AIPOS Password Manager is a premium, fully offline, and highly secure Android application for storing passwords, API keys, and 2FA secrets. Designed with modern Material You guidelines, hardware-backed cryptography via Android Keystore, and a local-first architecture.
+AIPOS Password Manager is a 100% offline, open-source Android vault for passwords, passkeys, API keys, secure notes, and 2FA codes. Built with Material 3 / Material You, hardware-backed Android Keystore cryptography, and zero network or Bluetooth permissions.
 
 Key Features:
 
-* Dual Vault Support: Seamlessly manage credentials (passwords, usernames, URLs) and API keys with a tailored developer experience.
-* Premium Design System: Visual identity featuring a trust-centric palette (teal-blue, soft indigo, warm amber) and native Material You dynamic styling on Android 12+.
-* Animated Vault Health Dashboard: Central dashboard featuring an animated health score circle, staggered entrance animations, and quick actions.
-* Hardened Security:
-  - AES-256-GCM encryption with hardware-backed keys inside the Android Keystore.
-  - PBKDF2 with HmacSHA256 (120,000 iterations) for master password verification.
-  - EncryptedSharedPreferences to safely cache user authentication metadata.
-  - Native Biometric Prompt support.
-* Portable Encrypted Backups: Export and import your local database to an encrypted JSON backup file using a password derived via PBKDF2 (100,000 iterations) + AES-256-GCM.
-* Offline Breach Check: Real-time evaluation of master passwords and entry credentials against a bundled database of common weak passwords—without making a single network request.
-* Built-in 2FA Authenticator (TOTP): Scan QR codes directly offline using the built-in CameraX scanner and generate time-based one-time passwords directly within the app.
-* Auto-Lock Timeout: Configurable inactivity timers (Immediately, 1 min, 5 min, 10 min, Never) to keep your vault secure when backgrounded.
-* 100% Offline & Private: Zero network permissions declared. Your data never leaves your device.
-* Third-Party CSV Importers: Import credentials from Bitwarden, KeePass, and 1Password CSV exports.
+* 100% Offline & Private: Zero INTERNET or BLUETOOTH permissions declared. Your vault never leaves your device.
+* Native Android Autofill (Android 8.0+ / Inline Chips on 11+):
+  - Keyboard inline suggestion chips (Gboard, HeliBoard, SwiftKey, Samsung Keyboard) with 1-tap biometric fill.
+  - Seamless 2-step login continuity with a 45-second domain-scoped session cache and direct single & 6-box split 2FA/TOTP autofill.
+  - Inline strong password generator and smart save/update prompts.
+* Offline Android 14+ Passkey & Credential Provider:
+  - Generate, store, and sign in with ECDSA P-256 (ES256) WebAuthn / FIDO2 passkeys completely offline, including 1-tap Authenticator AAGUID copy for enterprise allowlisting.
+* Dual Vault, Secure Notes & Custom Organization:
+  - Dedicated Passwords and API Keys vaults with curated folders, custom icons, Favorites pinning, 6 sort modes, long-press drag-and-drop Custom Order, and 30-day Trash recovery.
+* Built-in 2FA Authenticator (TOTP):
+  - Generate RFC 6238 one-time codes offline with an integrated CameraX + ZXing QR scanner and automatic sensitive clipboard clearing.
+* Vault Health & Offline Security Audits:
+  - Local weak/breached password checks and duplicate password detection with zero network calls, plus per-entry audit exclusions for fixed PINs.
+* Hardened Cryptography & Privacy:
+  - AES-256-GCM encryption via hardware-backed Android Keystore keys with unique per-entry random IVs.
+  - PBKDF2-HMAC-SHA256 (120,000 iterations) master authentication with persisted exponential brute-force lockout, BIOMETRIC_STRONG unlock, and an Emergency Recovery Key.
+  - Screen Privacy (FLAG_SECURE), incognito keyboard mode (IME_FLAG_NO_PERSONALIZED_LEARNING), and configurable Auto-Lock timeouts.
+* Portable Encrypted Backups & Easy Migration:
+  - Export and restore encrypted backups (210,000-iteration PBKDF2 + AES-256-GCM) including vault items, passkeys, and app settings, even from first-launch Setup.
+  - Import directly from Bitwarden (unencrypted JSON or CSV), KeePass, and 1Password CSV exports.
+* Material 3 & Material You Design:
+  - System / Light / Dark theme selector, optional Dynamic Color wallpaper accents on Android 12+, WCAG-AA contrast badges, and fast, lightweight R8-optimized performance.

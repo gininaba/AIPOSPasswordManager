@@ -1,5 +1,21 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-beta.4 (Beta Pre-Release — Material 3 Overhaul, 2.8 MB R8 Optimization & Security Hardening)
+
+> **Beta Testing Note:** This fourth beta build introduces a full **Material 3 / Material You** redesign, our first **R8-optimized release build (16 MB → 2.8 MB)** with ART Baseline Profiles, large-vault scroll optimizations, and credential security hardening—while keeping **zero `INTERNET` or `BLUETOOTH` permissions**. Please keep a recent encrypted backup from **Settings → Export Backup** before upgrading.
+
+- **Material 3 & Material You Overhaul:** Redesigned every screen with full Material 3 tonal surface hierarchy (`surfaceContainer*`), grouped Settings sections, a streamlined **Updates & Release Notes** card, WCAG-AA semantic & category badges, adaptive centered layouts for tablets/foldables, and system reduced-motion support.
+- **Appearance Controls (Theme & Dynamic Color):** Added an **Appearance** section in Settings with a **System / Light / Dark** segmented theme selector and a **Dynamic Color (Material You)** toggle on Android 12+ (both preferences are also preserved in encrypted v8 Settings Backups).
+- **Buttery-Smooth Large Vault Scrolling:** Eliminated per-card system IPC (`Settings.Global`), `Modifier.composed` allocations, `IntrinsicSize.Min` double measurements, off-screen swipe layers, and eager 71-icon vector initialization for silky-smooth scrolling across 200+ password vaults.
+- **2.8 MB R8 Optimization & ART Baseline Profiles:** Enabled R8 bytecode optimization, resource shrinking, and compiled ART Baseline Profiles—shrinking the release APK by ~82% (**16 MB → 2.8 MB**) while keeping human-readable FOSS stack traces (`-dontobfuscate`) and 100% encrypted `.bin` backup compatibility.
+- **Credential & Lockout Security Hardening:**
+  - Persisted master-password exponential brute-force lockout in `EncryptedSharedPreferences` so restarting or force-stopping the app cannot reset rate limiting.
+  - Enforced strict caller package and WebAuthn `rpId` re-verification inside `PasskeyAuthActivity` before returning saved credentials or signing assertions.
+  - External browser links (GitHub Releases, F-Droid, Obtainium) no longer suppress Auto-Lock, and in-flow picker suppression was tightened to 2 minutes and cleared immediately on lock.
+- **Bug Fixes:** Fixed the inverted password-visibility icon in the *Enter Backup Password* restore dialog.
+
+---
+
 ## What's New in v1.7.0-beta.3 (Beta Pre-Release — Autofill 2-Step & 6-Box 2FA, Settings Backup, Drag Reorder & Update Tools)
 
 > **Beta Testing Note:** This third beta build resolves community feedback from `v1.7.0-beta.2` (Issues #19, #20, and #21) and introduces zero-permission update tools & an offline "What's New" sheet. Please keep a recent encrypted backup from **Settings → Export Backup** before upgrading.

@@ -33,9 +33,10 @@
   </p>
 
   <p>
-    <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Version" /></a>
-    <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-SDK%2035%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android SDK" /></a>
-    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases"><img src="https://img.shields.io/badge/Release-v1.6.1-blue?style=flat-square" alt="Latest Release" /></a>
+    <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Version" /></a>
+    <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-SDK%2036%2F37-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android SDK" /></a>
+    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases"><img src="https://img.shields.io/badge/Stable-v1.6.1-blue?style=flat-square" alt="Latest Stable Release" /></a>
+    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.7.0-beta.4"><img src="https://img.shields.io/badge/Beta-v1.7.0--beta.4-6366F1?style=flat-square" alt="Latest Beta Pre-Release" /></a>
     <a href="https://f-droid.org/packages/com.aipos.aipospm/"><img src="https://img.shields.io/f-droid/v/com.aipos.aipospm?style=flat-square&logo=f-droid&logoColor=white" alt="F-Droid" /></a>
     <a href="https://github.com/gininaba/AIPOSPasswordManager"><img src="https://img.shields.io/badge/Network-100%25%20Offline-success?style=flat-square" alt="100% Offline" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-orange?style=flat-square" alt="License" /></a>
@@ -48,11 +49,13 @@
 ---
 
 <div id="app-showcase" align="center">
-  <img src="assets/screenshots/home.jpg" width="31%" alt="Vault Health Dashboard" />
-  &nbsp;&nbsp;
-  <img src="assets/screenshots/passwords.jpg" width="31%" alt="Passwords Vault" />
-  &nbsp;&nbsp;
-  <img src="assets/screenshots/settings.jpg" width="31%" alt="Security & Settings" />
+  <img src="assets/screenshots/home.jpg" width="23%" alt="Vault Health Dashboard" />
+  &nbsp;
+  <img src="assets/screenshots/passwords.jpg" width="23%" alt="Passwords Vault" />
+  &nbsp;
+  <img src="assets/screenshots/details.jpg" width="23%" alt="Password Details & 2FA TOTP" />
+  &nbsp;
+  <img src="assets/screenshots/settings.jpg" width="23%" alt="Appearance, Security & Settings" />
 </div>
 
 ---
@@ -133,8 +136,8 @@
   * Native **Biometric Prompt** support (`BIOMETRIC_STRONG` for fingerprint and 3D face unlock).
   * **Emergency Recovery Key**: 16-character alphanumeric key (`AIPOS-XXXX-XXXX-XXXX-XXXX`) for emergency vault reset if the master password is lost.
 * **Portable Encrypted Backups & CSV Importers**: Export and import encrypted JSON backups decoupled from device hardware keys using PBKDF2 (210,000 iterations) + AES-256-GCM. Direct CSV imports supported for Bitwarden, KeePass, and 1Password.
-* **Auto-Lock Timeout**: Configurable inactivity timers (Immediately, 30s, 1m, 5m, 10m, Never) to keep credentials protected when backgrounded.
-* **100% Offline & Private**: Zero network permissions declared in `AndroidManifest.xml`. Your data never leaves your device.
+* **Auto-Lock Timeout**: Configurable inactivity timers (Immediately, 1m, 5m, 10m, Never) to keep credentials protected when backgrounded.
+* **100% Offline & Private**: Zero `INTERNET` or `BLUETOOTH` permissions declared in `AndroidManifest.xml`. Your data never leaves your device.
 
 ---
 
@@ -151,7 +154,7 @@ Comprehensive technical, security, and usage documentation is available in the `
 
 ## Architecture
 
-The application is built on modern Android development practices using **Jetpack Compose**, **Room Database (v6)**, and a **Model-View-ViewModel (MVVM)** architecture pattern.
+The application is built on modern Android development practices using **Jetpack Compose (Material 3 / Material You)**, **Room Database (v7)**, and a **Model-View-ViewModel (MVVM)** architecture pattern.
 
 ```mermaid
 graph TB
@@ -159,75 +162,72 @@ graph TB
         MA["MainActivity — FLAG_SECURE & Cache Flusher"]
         NAV["NavHost / NavGraph"]
         HS["HomeScreen — Vault Health Dashboard"]
-        PLS["PasswordListScreen — Filters, Sort & Badges"]
+        PLS["PasswordListScreen — Filters, Sort & Drag Reorder"]
         KLS["ApiKeyListScreen — Filters & Sort"]
+        PKS["PasskeysScreen — Offline FIDO2 & AAGUID"]
         CMS["CategoryManagerScreen — Tabbed Hub & Presets"]
         TS["TrashScreen — Soft Delete & Recovery"]
-        PDS["PasswordDetailScreen"]
-        IPB["IconPickerBottomSheet — Curated Icon Selector"]
-        VIR["VaultIconRegistry — Material Vector Mapping"]
-        AS["AuthScreen"]
+        PDS["PasswordDetailScreen — Live 2FA TOTP"]
+        AS["AuthScreen & SetupScreen"]
     end
 
     subgraph ViewModel_Layer["ViewModel Layer"]
-        PVM["PasswordViewModel — Fast Filter, Audit & Cache"]
+        PVM["PasswordViewModel — Fast Filter, Audit, Backup & Cache"]
         KVM["ApiKeyViewModel — Sort & Soft Deletes"]
+        PKVM["PasskeyViewModel — Offline Passkeys & Trash"]
         CVM["CategoryViewModel — Type-Segregated & Presets"]
-        MVM["MainViewModel"]
-        AVM["AuthViewModel — Privacy & Session"]
+        GVM["PasswordGeneratorViewModel — Cryptographic Generator"]
+        AVM["AuthViewModel — Privacy, Lockout & Session"]
     end
 
     subgraph Security_Layer["Security Layer"]
         CM["CryptoManager — AES-256-GCM"]
-        MPM["MasterPasswordManager — PBKDF2"]
-        BM["BackupManager — Portable Encryption"]
+        MPM["MasterPasswordManager — PBKDF2 & Persisted Lockout"]
+        BM["BackupManager — 210k PBKDF2 Portable Encryption"]
+        WAC["WebAuthnCrypto — ES256 P-256 & CBOR"]
         PBC["PasswordBreachChecker — Offline Dataset"]
         TH["TotpHelper — RFC 6238"]
-        CH["ClipboardHelper — Auto-Clear Scheduler"]
+        CH["ClipboardHelper — Sensitive Auto-Clear"]
         DC[("In-Memory Session Decryption Cache")]
     end
 
-    subgraph Autofill_Subsystem["Autofill Subsystem — Android 8.0+"]
-        AAS["AiposAutofillService"]
-        AAA["AutofillAuthActivity — Biometric/Password Auth"]
-        AM["AutofillMatcher — Domain & App Matching"]
-        ASP["AutofillStructureParser — AssistStructure Heuristics"]
+    subgraph Autofill_And_Passkey_Subsystems["Autofill & Credential Manager — Android 8.0+ / 14+"]
+        AAS["AiposAutofillService — Inline Chips, 2-Step & 6-Box 2FA"]
+        AAA["AutofillAuthActivity & AutofillSaveActivity"]
+        ASC["AutofillSessionCache — 45s Domain-Scoped Grace"]
+        ACPS["AiposCredentialProviderService — API 34+"]
+        PAA["PasskeyAuthActivity — Strict Caller & rpId Verification"]
     end
 
-    subgraph Data_Layer["Data Layer — Room Database v6"]
-        DB[("AppDatabase — SQLite v6 with Migration")]
-        PD["PasswordDao — Active, Trash & Order Queries"]
-        AD["ApiKeyDao — Active, Trash & Order Queries"]
+    subgraph Data_Layer["Data Layer — Room Database v7"]
+        DB[("AppDatabase — SQLite v7 with Migrations")]
+        PD["PasswordDao — Active, Trash & Order"]
+        AD["ApiKeyDao — Active, Trash & Order"]
+        PKD["PasskeyDao — Passkeys & Sign Count"]
         CD["CategoryDao — Type-Segregated & Presets"]
-        CP["CategoryPresets — Standard Folders & Heuristics"]
-        VPM["VaultPreferencesManager — Sorting & Presets"]
+        VPM["VaultPreferencesManager — Theme, Sort & UX Prefs"]
     end
 
     MA --> NAV
-    NAV --> HS & PLS & KLS & CMS & TS & PDS & AS
-    PLS & KLS & PDS --> IPB
-    IPB --> VIR
+    NAV --> HS & PLS & KLS & PKS & CMS & TS & PDS & AS
     HS & PLS & TS & PDS --> PVM
     KLS & TS --> KVM
+    PKS & TS --> PKVM
     CMS --> CVM
-    AS --> MVM & AVM
+    AS --> AVM
 
-    AAS --> ASP & AM & AAA
-    AAS --> PD
+    AAS --> ASC & AAA & PD
     AAA --> CM & MPM & PD
+    ACPS --> PAA & PKD & PD
+    PAA --> WAC & CM & MPM & PKD & PD
 
-    PVM & KVM --> CM
-    PVM --> DC
-    PVM & KVM & CVM --> PD & AD & CD
-    CVM --> CP
+    PVM & KVM & PKVM --> CM
+    PVM --> DC & BM & PBC & TH & CH
+    PVM & KVM & CVM & PKVM --> PD & AD & CD & PKD
     PVM & KVM --> VPM
-    PVM --> PBC
-    PVM --> TH
-    PVM & KVM --> CH
-    MVM --> MPM & BM
     AVM --> MPM
 
-    PD & AD & CD --> DB
+    PD & AD & CD & PKD --> DB
     CM -.-> KS["Android Keystore"]
 ```
 
@@ -235,14 +235,15 @@ graph TB
 
 ## Tech Stack and Dependencies
 
-* **Language**: Kotlin 2.x
-* **UI**: Jetpack Compose with Material 3 and Navigation Compose
-* **Local Database**: Room 2.7.x with Kotlin Symbol Processing (KSP) and Schema v6
-* **System Integration**: Android Autofill Framework (`AutofillService`, API 26+)
-* **Hardware Cryptography**: Android Keystore (`AES/GCM/NoPadding`, 256-bit keys)
+* **Language**: Kotlin 2.2 (K2 compiler)
+* **UI**: Jetpack Compose with Material 3 / Material You and Navigation Compose
+* **Local Database**: Room 2.7.x with Kotlin Symbol Processing (KSP) and Schema v7
+* **System Integration**: Android Autofill Framework (`AutofillService`, API 26+) and Android 14+ Credential Manager (`CredentialProviderService`, API 34+)
+* **Hardware Cryptography**: Android Keystore (`AES/GCM/NoPadding`, 256-bit keys) and ECDSA P-256 (`SHA256withECDSA`) for offline WebAuthn Passkeys
 * **Security & Preferences**: Jetpack Security Crypto (`EncryptedSharedPreferences`)
 * **Biometrics**: AndroidX Biometric API (`BIOMETRIC_STRONG`)
 * **Camera & QR Processing**: CameraX and ZXing (100% offline image analysis)
+* **Build Optimization**: R8 shrinking & bytecode optimization (`-dontobfuscate` for FOSS stack readability), resource shrinking, and ART Baseline Profiles (**2.8 MB** release APK)
 * **Serialization**: Gson 2.11.x
 
 ---
@@ -259,9 +260,9 @@ AIPOS Password Manager is fully compliant with the F-Droid inclusion policy. You
 
 ### Prerequisites
 
-* Android Studio Koala / Ladybug or newer
-* Android SDK 35+ (Minimum SDK 24; Autofill Service requires API 26+)
-* JDK 17
+* Android Studio Narwhal / Otter or newer (AGP 9.5.x)
+* Android SDK 36/37 (`minSdk 24`; Autofill requires API 26+; Passkeys require API 34+)
+* OpenJDK 21 LTS
 
 ### Building the Project
 
@@ -350,14 +351,17 @@ With an active emulator or connected USB device:
 |---|---|---|
 | **Encryption at Rest** | AES-256-GCM | 256-bit key in Android Keystore, 12-byte random IV per entry, 128-bit auth tag |
 | **Key Management** | Android Keystore | Hardware-backed cryptographic keys (TEE / StrongBox when available) |
-| **Master Authentication** | PBKDF2WithHmacSHA256 | 120,000 iterations + 32-byte cryptographically secure random salt |
+| **Master Authentication** | PBKDF2WithHmacSHA256 | 120,000 iterations + 32-byte cryptographically secure random salt, constant-time comparison |
+| **Brute-Force Protection** | Persisted Exponential Backoff | Persisted in `EncryptedSharedPreferences` across app restarts & reboots (5s–80s cap) |
 | **Backup Encryption** | PBKDF2 + AES-256-GCM | 210,000 iterations for backup key derivation using user password (backward-compatible with 100,000-iteration backups) |
+| **Passkey Cryptography** | WebAuthn / FIDO2 (ES256) | ECDSA P-256 (`secp256r1`) keypairs encrypted at rest; AAGUID `6169706f-732d-706d-4a10-8f3c52e79b01`; strict caller & `rpId` checks |
 | **Secure Preferences** | EncryptedSharedPreferences | Keys encrypted using AES256_SIV, values using AES256_GCM |
 | **Biometric Security** | AndroidX Biometric API | Enforces `BIOMETRIC_STRONG` (hardware fingerprint or 3D face unlock) |
 | **Screen Privacy** | WindowManager `FLAG_SECURE` | Blocks OS screenshots, screen recording, and Recent Apps task previews |
-| **Autofill Protection** | Authenticated Fill Intents | Decrypted credentials require biometric/master password authentication |
-| **Clipboard Security** | Auto-Clearing Clipboard | Scheduled 30-second clipboard wipe with timer rescheduling |
-| **Network Footprint** | None | 100% Offline with zero `INTERNET` permissions declared |
+| **Keyboard Privacy** | `IME_FLAG_NO_PERSONALIZED_LEARNING` | Requests incognito mode across all inputs so keyboards never learn or suggest vault secrets |
+| **Autofill Protection** | Authenticated Fill Intents | Decrypted credentials require biometric/master password authentication with 45s domain-scoped 2-step grace cache |
+| **Clipboard Security** | Sensitive Auto-Clearing Clipboard | `EXTRA_IS_SENSITIVE` on Android 13+; 30s auto-clear for secrets & 60s auto-clear for 2FA TOTP codes |
+| **Network Footprint** | None | 100% Offline with zero `INTERNET` or `BLUETOOTH` permissions declared |
 
 ---
 
