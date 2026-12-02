@@ -81,6 +81,7 @@ object AutofillStructureParser {
     private data class CandidateNode(
         val autofillId: AutofillId,
         val isFocused: Boolean,
+        val isVisible: Boolean,
         val isPassword: Boolean,
         val isNewPassword: Boolean,
         val isConfirmPassword: Boolean,
@@ -88,6 +89,7 @@ object AutofillStructureParser {
         val isOtp: Boolean,
         val isSingleCharOtpBox: Boolean,
         val isEditableText: Boolean,
+        val isNonLogin: Boolean,
         val currentText: String?
     )
 
@@ -113,6 +115,7 @@ object AutofillStructureParser {
                 }
 
                 val autofillId = node.autofillId ?: return@traverseNode
+                val isVisible = node.visibility == View.VISIBLE
                 val isPwd = isPasswordField(node)
                 val isNewPwd = if (isPwd) isNewPasswordField(node) else false
                 val isConfirmPwd = if (isPwd) isConfirmPasswordField(node) else false
@@ -120,12 +123,18 @@ object AutofillStructureParser {
                 val isSingleCharBox = if (isPwd) false else isSingleCharOtpBox(node)
                 val isUser = if (isPwd || isOtp || isSingleCharBox) false else isUsernameField(node)
                 val isEditable = isEditableTextField(node)
+                val isNonLogin = if (isPwd || isOtp || isUser) false else isNonLoginInput(
+                    inputType = node.inputType,
+                    idEntry = node.idEntry,
+                    hintText = node.hint?.toString()
+                )
 
                 if (isPwd || isUser || isOtp || isSingleCharBox || isEditable) {
                     candidates.add(
                         CandidateNode(
                             autofillId = autofillId,
                             isFocused = node.isFocused,
+                            isVisible = isVisible,
                             isPassword = isPwd,
                             isNewPassword = isNewPwd,
                             isConfirmPassword = isConfirmPwd,
@@ -133,6 +142,7 @@ object AutofillStructureParser {
                             isOtp = isOtp,
                             isSingleCharOtpBox = isSingleCharBox,
                             isEditableText = isEditable,
+                            isNonLogin = isNonLogin,
                             currentText = extractNodeText(node)
                         )
                     )
@@ -179,54 +189,63 @@ object AutofillStructureParser {
             if (focusedCandidate.isPassword) {
                 targetPassword = focusedCandidate
                 val idx = candidates.indexOf(focusedCandidate)
-                targetUsername = candidates.take(idx).lastOrNull { it.isUsername }
-                    ?: candidates.take(idx).lastOrNull { it.isEditableText && !it.isPassword && !it.isOtp }
+                targetUsername = candidates.take(idx).lastOrNull { it.isUsername && it.isVisible }
+                    ?: candidates.take(idx).lastOrNull { it.isEditableText && it.isVisible && !it.isPassword && !it.isOtp && !it.isNonLogin }
 
-                confirmPassword = candidates.drop(idx + 1).firstOrNull { it.isPassword }
+                val adjacentFollowingPwd = candidates.drop(idx + 1).take(3)
+                    .firstOrNull { it.isPassword && it.isVisible }
+                confirmPassword = adjacentFollowingPwd
                     ?: if (focusedCandidate.isConfirmPassword) {
-                        candidates.take(idx).lastOrNull { it.isPassword }
+                        candidates.take(idx).lastOrNull { it.isPassword && it.isVisible }
                     } else null
             } else if (shouldTreatFocusedFieldAsUsername(
                     isUsername = focusedCandidate.isUsername,
                     isEditableText = focusedCandidate.isEditableText,
-                    hasPasswordOnScreen = passwordCandidates.isNotEmpty(),
+                    hasPasswordOnScreen = passwordCandidates.any { it.isVisible },
                     isManualRequest = isManualRequest
                 )
             ) {
                 targetUsername = focusedCandidate
                 val idx = candidates.indexOf(focusedCandidate)
-                val followingPasswords = candidates.drop(idx + 1).filter { it.isPassword }
-                targetPassword = followingPasswords.firstOrNull() ?: passwordCandidates.firstOrNull()
-                if (followingPasswords.size >= 2) {
-                    confirmPassword = followingPasswords[1]
-                } else if (passwordCandidates.size >= 2) {
-                    confirmPassword = passwordCandidates.firstOrNull { it.autofillId != targetPassword?.autofillId }
+                val followingVisiblePasswords = candidates.drop(idx + 1).filter { it.isPassword && it.isVisible }
+                val visiblePasswords = passwordCandidates.filter { it.isVisible }
+                targetPassword = followingVisiblePasswords.firstOrNull() ?: visiblePasswords.firstOrNull()
+                if (followingVisiblePasswords.size >= 2) {
+                    confirmPassword = followingVisiblePasswords[1]
+                } else if (visiblePasswords.size >= 2 && targetPassword?.isNewPassword == true) {
+                    confirmPassword = visiblePasswords.firstOrNull { it.autofillId != targetPassword?.autofillId }
                 }
             }
         } else {
-            targetPassword = passwordCandidates.firstOrNull()
-            if (passwordCandidates.size >= 2) {
-                if (passwordCandidates.size >= 3) {
-                    targetPassword = passwordCandidates[1]
-                    confirmPassword = passwordCandidates[2]
+            val visiblePasswords = passwordCandidates.filter { it.isVisible }.ifEmpty { passwordCandidates }
+            targetPassword = visiblePasswords.firstOrNull()
+            if (visiblePasswords.size >= 2) {
+                if (visiblePasswords.size >= 3) {
+                    targetPassword = visiblePasswords[1]
+                    confirmPassword = visiblePasswords[2]
                 } else {
-                    confirmPassword = passwordCandidates[1]
+                    confirmPassword = visiblePasswords[1]
                 }
             }
-            targetUsername = candidates.firstOrNull { it.isUsername }
+            targetUsername = candidates.firstOrNull { it.isUsername && it.isVisible }
+                ?: candidates.firstOrNull { it.isUsername }
 
             if (targetPassword != null && targetUsername == null) {
                 val pwdIdx = candidates.indexOf(targetPassword)
                 if (pwdIdx > 0) {
-                    targetUsername = candidates.take(pwdIdx).lastOrNull { it.isEditableText && !it.isPassword && !it.isOtp }
+                    targetUsername = candidates.take(pwdIdx).lastOrNull {
+                        it.isEditableText && it.isVisible && !it.isPassword && !it.isOtp && !it.isNonLogin
+                    }
                 }
             }
         }
 
-        val isNewPasswordFlow =
-            (targetPassword?.isNewPassword == true) ||
-                (confirmPassword != null) ||
-                passwordCandidates.any { it.isNewPassword || it.isConfirmPassword }
+        // Scope isNewPasswordFlow strictly to the active target form (ignores hidden sign-up/reset modals elsewhere in DOM)
+        val isNewPasswordFlow = computeIsNewPasswordFlow(
+            targetIsNewPassword = targetPassword?.isNewPassword == true,
+            targetIsConfirmPassword = targetPassword?.isConfirmPassword == true,
+            hasConfirmPassword = confirmPassword != null
+        )
 
         return ParsedAutofillStructure(
             usernameId = targetUsername?.autofillId,
@@ -435,7 +454,7 @@ object AutofillStructureParser {
     }
 
     private val CAMEL_SPLIT_REGEX = Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
-    private val SHORT_OTP_TOKEN_REGEX = Regex("""(^|[^a-z0-9])(otp|totp|2fa|mfa|otpcode|onetimecode)([^a-z0-9]|$)""")
+    private val SHORT_OTP_TOKEN_REGEX = Regex("""(^|[^a-z0-9])(otp|totp|2fa|mfa|tan|otpcode|onetimecode)([^a-z0-9]|$)""")
 
     private fun isOtpKeyword(value: String): Boolean {
         if (value.isBlank()) return false
@@ -448,10 +467,35 @@ object AutofillStructureParser {
             "one-time-code", "one_time_code", "onetimecode", "one time code",
             "verification_code", "verification-code", "verification code",
             "security_code", "security-code", "security code",
-            "auth_code", "auth-code", "authenticator code",
-            "bestätigungscode", "sicherheitscode", "einmalcode", "einmalpasswort"
+            "auth_code", "auth-code", "authenticator code", "authenticator",
+            "confirmation code", "two-factor", "two factor", "2-step", "2 step",
+            "6-digit", "six-digit", "6-stellig", "enter code", "code eingeben",
+            "bestätigungscode", "sicherheitscode", "prüfcode", "pruefcode",
+            "verifizierungscode", "einmalcode", "einmal-code", "einmalpasswort"
         )
         return phraseKeywords.any { clean.contains(it) }
+    }
+
+    internal fun computeIsNewPasswordFlow(
+        targetIsNewPassword: Boolean,
+        targetIsConfirmPassword: Boolean,
+        hasConfirmPassword: Boolean
+    ): Boolean {
+        return targetIsNewPassword || targetIsConfirmPassword || hasConfirmPassword
+    }
+
+    internal fun isPasswordHtmlAttributeValue(key: String, value: String): Boolean {
+        if (key == "type" && value == "password") return true
+        if (key == "autocomplete" && (value.contains("password") || value == "current-password" || value == "new-password")) return true
+        if (key == "name" || key == "id" || key == "placeholder" || key == "aria-label") {
+            if (value.contains("password") || value.contains("passwd") || value == "pwd" ||
+                value.contains("passwort") || value.contains("passcode") ||
+                value.contains("contraseña") || value.contains("mot de passe") || value.contains("пароль")
+            ) {
+                return true
+            }
+        }
+        return false
     }
 
     fun isPasswordField(node: AssistStructure.ViewNode): Boolean {
@@ -463,10 +507,7 @@ object AutofillStructureParser {
                 for (attr in attributes) {
                     val key = attr?.first?.lowercase(Locale.ROOT) ?: continue
                     val value = attr.second?.lowercase(Locale.ROOT) ?: ""
-
-                    if (key == "type" && value == "password") return true
-                    if (key == "autocomplete" && (value.contains("password") || value == "current-password" || value == "new-password")) return true
-                    if ((key == "name" || key == "id") && (value.contains("password") || value.contains("passwd") || value == "pwd")) return true
+                    if (isPasswordHtmlAttributeValue(key, value)) return true
                 }
             }
         }

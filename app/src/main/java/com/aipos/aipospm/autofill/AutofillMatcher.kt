@@ -44,12 +44,30 @@ object AutofillMatcher {
     }
 
     /**
+     * Extracts the normalized Android package name from an `androidapp://<package>` URI,
+     * or returns null if [rawUrl] is not an Android app URI.
+     */
+    fun extractAndroidAppPackage(rawUrl: String): String? {
+        if (rawUrl.isBlank()) return null
+        val trimmed = rawUrl.trim().lowercase(Locale.ROOT)
+        if (!trimmed.startsWith("androidapp://")) return null
+        return trimmed.removePrefix("androidapp://")
+            .substringBefore('/')
+            .substringBefore('?')
+            .trim()
+            .takeIf { it.isNotBlank() }
+    }
+
+    /**
      * Extracts a normalized, clean host domain from a URL or raw domain string.
      */
     fun extractCleanDomain(rawUrlOrDomain: String): String {
         if (rawUrlOrDomain.isBlank()) return ""
 
         var candidate = rawUrlOrDomain.trim().lowercase(Locale.ROOT)
+        if (candidate.startsWith("androidapp://")) {
+            return ""
+        }
 
         if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) {
             candidate = "https://$candidate"
@@ -167,14 +185,22 @@ object AutofillMatcher {
     fun scoreEntry(
         entry: PasswordEntry,
         webDomain: String?,
-        packageTokens: List<String>
+        packageTokens: List<String>,
+        packageName: String? = null
     ): Int {
         if (!isFillableCredential(entry)) return 0
 
+        val entryAndroidPkg = extractAndroidAppPackage(entry.url)
         val entryUrlDomain = extractCleanDomain(entry.url)
         val entryTitleClean = entry.title.lowercase(Locale.ROOT).trim()
+        val normalizedTargetPkg = packageName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
 
         var bestScore = 0
+
+        // 0. Exact androidapp://<package> match (independent of localized app titles, e.g. German "Einstellungen")
+        if (entryAndroidPkg != null && normalizedTargetPkg != null && entryAndroidPkg == normalizedTargetPkg) {
+            bestScore = maxOf(bestScore, 100)
+        }
 
         // 1. Web Domain Matching
         if (!webDomain.isNullOrBlank()) {
@@ -243,14 +269,23 @@ object AutofillMatcher {
             packageName?.let { extractPackageTokens(it) } ?: emptyList()
         }
 
-        if (webDomain.isNullOrBlank() && packageTokens.isEmpty()) {
+        val targetPackageForExactMatch = if (isTrustedBrowserWithoutDomain) null else packageName
+
+        if (webDomain.isNullOrBlank() && packageTokens.isEmpty() && targetPackageForExactMatch.isNullOrBlank()) {
             return emptyList()
         }
 
         return entries
             .asSequence()
             .filter { isFillableCredential(it) }
-            .map { entry -> entry to scoreEntry(entry, webDomain, packageTokens) }
+            .map { entry ->
+                entry to scoreEntry(
+                    entry = entry,
+                    webDomain = webDomain,
+                    packageTokens = packageTokens,
+                    packageName = targetPackageForExactMatch
+                )
+            }
             .filter { it.second > 0 }
             .sortedWith(
                 compareByDescending<Pair<PasswordEntry, Int>> { it.second }

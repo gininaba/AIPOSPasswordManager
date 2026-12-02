@@ -44,36 +44,54 @@ class DragReorderState(
 
     private var initialDragIndex: Int = -1
     private var initialItemInfo: LazyListItemInfo? = null
+    private var pointerYInViewport: Float = 0f
+    private var grabOffsetInItem: Float = 0f
     private var autoScrollJob: Job? = null
 
     val isDragging: Boolean
         get() = draggingItemKey != null
 
     fun onDragStart(pointerY: Float) {
-        val adjustedY = pointerY.toInt() - lazyListState.layoutInfo.beforeContentPadding
+        val adjustedY = pointerY - lazyListState.layoutInfo.beforeContentPadding
         val hitItem = lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-            adjustedY in item.offset..(item.offset + item.size)
+            adjustedY.toInt() in item.offset..(item.offset + item.size)
         } ?: return
 
         draggingItemKey = hitItem.key
         draggingItemIndex = hitItem.index
         initialDragIndex = hitItem.index
         initialItemInfo = hitItem
+        pointerYInViewport = adjustedY
+        grabOffsetInItem = adjustedY - hitItem.offset
         draggingItemOffset = 0f
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
     }
 
-    fun onDrag(deltaY: Float) {
+    fun onDrag(pointerY: Float, deltaY: Float) {
         if (!isDragging) return
-        draggingItemOffset += deltaY
+        pointerYInViewport = pointerY - lazyListState.layoutInfo.beforeContentPadding
 
+        val currentItem = lazyListState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == draggingItemKey }
+
+        if (currentItem != null) {
+            // Pin card directly to the finger's Y position (prevents any cumulative drift during auto-scroll)
+            draggingItemOffset = (pointerYInViewport - grabOffsetInItem) - currentItem.offset
+        } else {
+            draggingItemOffset += deltaY
+        }
+
+        checkAndPerformSwap()
+        updateEdgeAutoScroll()
+    }
+
+    private fun checkAndPerformSwap() {
         val currentItem = lazyListState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.key == draggingItemKey } ?: return
 
-        val draggedTop = currentItem.offset + draggingItemOffset
-        val draggedCenter = draggedTop + currentItem.size / 2f
+        val desiredTop = pointerYInViewport - grabOffsetInItem
+        val draggedCenter = desiredTop + currentItem.size / 2f
 
-        // Check whether the dragged card's center crossed an adjacent visible item
         val targetItem = lazyListState.layoutInfo.visibleItemsInfo.firstOrNull { other ->
             other.key != draggingItemKey &&
                 draggedCenter.toInt() in other.offset..(other.offset + other.size)
@@ -82,30 +100,67 @@ class DragReorderState(
         if (targetItem != null && targetItem.index != draggingItemIndex) {
             val from = draggingItemIndex
             val to = targetItem.index
+            val firstVisibleIndex = lazyListState.firstVisibleItemIndex
+            val firstVisibleOffset = lazyListState.firstVisibleItemScrollOffset
+            val touchesFirstVisible = from == firstVisibleIndex || to == firstVisibleIndex
+
             if (onPreviewMove(from, to)) {
-                draggingItemOffset -= (targetItem.offset - currentItem.offset)
                 draggingItemIndex = to
+                // Keep visual top locked to the finger across the layout swap
+                draggingItemOffset = desiredTop - targetItem.offset
+                // Prevent LazyColumn from scrolling the viewport when swapping the anchored top item (index 0)
+                if (touchesFirstVisible) {
+                    lazyListState.requestScrollToItem(firstVisibleIndex, firstVisibleOffset)
+                }
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         }
+    }
 
-        // Smooth edge auto-scrolling when dragging near top or bottom of the list viewport
+    private fun updateEdgeAutoScroll() {
+        val currentItem = lazyListState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.key == draggingItemKey }
+        val itemSize = currentItem?.size ?: initialItemInfo?.size ?: 0
+        val desiredTop = pointerYInViewport - grabOffsetInItem
+
         val viewportStart = lazyListState.layoutInfo.viewportStartOffset.toFloat()
         val viewportEnd = lazyListState.layoutInfo.viewportEndOffset.toFloat()
-        val edgeThreshold = 140f
+        val edgeThreshold = 150f
 
-        val overscroll = when {
-            draggedTop < viewportStart + edgeThreshold -> -18f
-            (draggedTop + currentItem.size) > viewportEnd - edgeThreshold -> 18f
-            else -> 0f
-        }
+        val overscroll = computeEdgeAutoScrollDelta(
+            desiredTop = desiredTop,
+            itemSize = itemSize,
+            viewportStart = viewportStart,
+            viewportEnd = viewportEnd,
+            edgeThreshold = edgeThreshold
+        )
 
         if (overscroll != 0f) {
             if (autoScrollJob?.isActive != true) {
                 autoScrollJob = scope.launch {
                     while (isDragging) {
-                        val consumed = lazyListState.scrollBy(overscroll)
+                        val step = computeEdgeAutoScrollDelta(
+                            desiredTop = pointerYInViewport - grabOffsetInItem,
+                            itemSize = lazyListState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { it.key == draggingItemKey }?.size
+                                ?: initialItemInfo?.size ?: 0,
+                            viewportStart = lazyListState.layoutInfo.viewportStartOffset.toFloat(),
+                            viewportEnd = lazyListState.layoutInfo.viewportEndOffset.toFloat(),
+                            edgeThreshold = edgeThreshold
+                        )
+                        if (step == 0f) break
+                        val consumed = lazyListState.scrollBy(step)
                         if (consumed == 0f) break
+
+                        // Keep the dragged item locked to finger level as the list scrolls underneath
+                        val refreshed = lazyListState.layoutInfo.visibleItemsInfo
+                            .firstOrNull { it.key == draggingItemKey }
+                        if (refreshed != null) {
+                            draggingItemOffset = (pointerYInViewport - grabOffsetInItem) - refreshed.offset
+                        } else {
+                            draggingItemOffset += consumed
+                        }
+                        checkAndPerformSwap()
                         delay(16L)
                     }
                 }
@@ -139,7 +194,32 @@ class DragReorderState(
         draggingItemIndex = -1
         initialDragIndex = -1
         initialItemInfo = null
+        pointerYInViewport = 0f
+        grabOffsetInItem = 0f
         draggingItemOffset = 0f
+    }
+}
+
+internal fun computeEdgeAutoScrollDelta(
+    desiredTop: Float,
+    itemSize: Int,
+    viewportStart: Float,
+    viewportEnd: Float,
+    edgeThreshold: Float = 150f,
+    minSpeed: Float = 8f,
+    maxSpeed: Float = 24f
+): Float {
+    val desiredBottom = desiredTop + itemSize
+    return when {
+        desiredTop < viewportStart + edgeThreshold -> {
+            val ratio = ((viewportStart + edgeThreshold - desiredTop) / edgeThreshold).coerceIn(0f, 1f)
+            -(minSpeed + (maxSpeed - minSpeed) * ratio)
+        }
+        desiredBottom > viewportEnd - edgeThreshold -> {
+            val ratio = ((desiredBottom - (viewportEnd - edgeThreshold)) / edgeThreshold).coerceIn(0f, 1f)
+            minSpeed + (maxSpeed - minSpeed) * ratio
+        }
+        else -> 0f
     }
 }
 
@@ -178,7 +258,7 @@ fun Modifier.dragReorderPointerInput(
             onDragStart = { offset -> state.onDragStart(offset.y) },
             onDrag = { change, dragAmount ->
                 change.consume()
-                state.onDrag(dragAmount.y)
+                state.onDrag(change.position.y, dragAmount.y)
             },
             onDragEnd = { state.onDragEnd() },
             onDragCancel = { state.onDragCancel() }

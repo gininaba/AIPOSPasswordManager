@@ -38,28 +38,28 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
-            versionName = "1.7.0-beta.5",
-            minVersionCode = 16,
-            headline = "Autofill Stability Fix, Material 3 Overhaul & 2.8 MB R8 Build",
+            versionName = "1.7.0-beta.6",
+            minVersionCode = 17,
+            headline = "Autofill Polish (Amazon DE, Save Prompt & 2FA) & Smooth Drag Reorder",
             highlights = listOf(
                 ReleaseHighlight(
-                    title = "Fixed Autofill Crash & Chat/Search Suggestions",
-                    description = "Fixed a background NullPointerException when apps like Facebook Messenger pass null elements in autofillHints, moved parsing off the main thread, and stopped Autofill from triggering on chat, reply, and search boxes.",
+                    title = "Smarter 2-Step Autofill & Save Prompt Suppression",
+                    description = "Detects visible type=\"text\" passwords (e.g. Amazon DE \"Passwort einblenden\"), labels Step 2 chips \"Password • <Site>\", fixes androidapp:// exact matching for localized apps, and stops redundant Save prompts on already-saved PINs & logins.",
                     icon = ReleaseHighlightIcon.AUTOFILL
                 ),
                 ReleaseHighlight(
-                    title = "Material 3 & Material You Overhaul",
-                    description = "Redesigned every screen with full M3 surface hierarchy, Appearance controls (System / Light / Dark + Dynamic Color toggle), grouped Settings sections, WCAG-AA category badges, and reduced-motion support.",
-                    icon = ReleaseHighlightIcon.UPDATES
-                ),
-                ReleaseHighlight(
-                    title = "Buttery-Smooth Scrolling & 2.8 MB R8 Build",
-                    description = "Eliminated per-card IPC and double-measure overhead for large vaults (200+ passwords), and enabled R8 optimization + ART Baseline Profiles (shrinking the APK from 16 MB to 2.8 MB).",
+                    title = "Buttery-Smooth Long-Press Drag Reorder",
+                    description = "Eliminated the top-item scroll jump when dragging the first entry down and pinned dragged cards directly to finger level during edge auto-scrolling.",
                     icon = ReleaseHighlightIcon.DRAG_ORDER
                 ),
                 ReleaseHighlight(
+                    title = "Material 3 Overhaul & 2.8 MB R8 Build",
+                    description = "Full Material 3 / Material You redesign with System / Light / Dark + Dynamic Color settings, high-FPS large-vault scrolling, and R8 + ART Baseline Profiles (16 MB → 2.8 MB).",
+                    icon = ReleaseHighlightIcon.UPDATES
+                ),
+                ReleaseHighlight(
                     title = "Credential & Lockout Security Hardening",
-                    description = "Persisted exponential brute-force lockout across app restarts, enforced strict caller & WebAuthn rpId verification in CredentialManager, and tightened external-activity Auto-Lock windows.",
+                    description = "Persisted exponential brute-force lockout across app restarts, strict caller & WebAuthn rpId verification in CredentialManager, and tightened external-activity Auto-Lock.",
                     icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(

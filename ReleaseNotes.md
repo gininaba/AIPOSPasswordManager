@@ -1,5 +1,23 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-beta.6 (Beta Pre-Release — Autofill 2-Step / Save Prompt Polish & Smooth Drag Reorder)
+
+> **Beta Testing Note:** This sixth beta build addresses follow-up community feedback on Issues #19 and #21—refining 2-step login autofill (including Amazon DE's visible password box), making Save Prompt suppression reliable for localized Android apps & homepages, and perfecting long-press drag-and-drop.
+
+- **Amazon DE & 2-Step Password Autofill Improvements (#21):**
+  - `isPasswordField` now checks HTML `placeholder` / `aria-label` attributes and localized keywords (`passwort`, `passcode`, `contraseña`, `mot de passe`, `пароль`), so sites like `amazon.de` that default `"Passwort einblenden"` (show password / `type="text"`) to ON are reliably detected as password inputs.
+  - Step 2 password-only inline chips now clearly display **`Password • <Site>`** (with the username/email as subtitle) so it's unmistakable that 1 tap fills your saved password directly with zero duplicate Master Password prompt via the 45-second grace window.
+  - Scoped `isNewPasswordFlow` strictly to the active visible target form so hidden sign-up/reset modals elsewhere in the DOM no longer trigger false `"Suggest strong password"` chips or unwanted Save prompts.
+- **Reliable Save Prompt Suppression & Localized App Matching (#21):**
+  - Fixed `androidapp://<package>` exact package matching in `AutofillMatcher` so saved Android app entries match reliably regardless of system language (e.g., German `"Einstellungen"` for `com.android.settings`).
+  - `onSaveRequest` now checks already-saved passwords even when `username` is blank (such as PIN-only screens), and `SaveInfo` is suppressed for unknown browser domains (`webDomain == null`) and OS system PIN packages once saved.
+- **Expanded 2FA / TOTP Field Detection (#21):** Added additional German & English 2FA keywords (`prüfcode`, `verifizierungscode`, `einmal-code`, `tan`, `6-stellig`, `6-digit`, `authenticator`, `code eingeben`, `confirmation code`) so more second-page 2FA forms offer a 1-tap `2FA Code • <Site>` chip directly in the keyboard strip.
+- **Smooth Long-Press Drag-and-Drop (#19):**
+  - Fixed the top-item (`index == 0`) scroll jump when dragging the first entry down by preserving `LazyColumn`'s viewport scroll anchor across index-0 swaps.
+  - Pinned the dragged card's Y offset directly to live finger coordinates and synced swaps continuously during smooth ramped edge auto-scrolling so the card stays locked at finger level even when scrolling past multiple screens and back up.
+
+---
+
 ## What's New in v1.7.0-beta.5 (Beta Pre-Release — Autofill Stability & Precision Hotfix)
 
 > **Beta Testing Note:** This quick hotfix builds on `v1.7.0-beta.4` (Material 3 overhaul, 2.8 MB R8 build, security hardening) to fix a background Autofill crash and eliminate unwanted credential suggestions in chat and search boxes.

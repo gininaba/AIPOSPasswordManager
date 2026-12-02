@@ -175,9 +175,17 @@ class AiposAutofillService : AutofillService() {
                         maxInlineSlots = maxInlineSlots
                     )
 
-                    // Smart SaveInfo gating: only prompt to save on genuinely new accounts or sign-up/change-password flows,
-                    // and respect the user's Settings toggle so already-saved logins never trigger save spam.
-                    if (vaultPrefs.isAutofillSavePromptEnabled() && (matches.isEmpty() || parsed.isNewPasswordFlow)) {
+                    // Smart SaveInfo gating: only prompt to save on genuinely new accounts or explicit sign-up/change-password flows,
+                    // never for unknown browser domains or already-saved Android OS Settings PIN screens.
+                    if (shouldAttachSaveInfo(
+                            savePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled(),
+                            hasPasswordField = parsed.passwordId != null,
+                            hasMatches = matches.isNotEmpty(),
+                            isNewPasswordFlow = parsed.isNewPasswordFlow,
+                            webDomain = parsed.webDomain,
+                            packageName = parsed.packageName
+                        )
+                    ) {
                         buildSaveInfo(parsed)?.let { responseBuilder.setSaveInfo(it) }
                     }
                 }
@@ -317,8 +325,16 @@ class AiposAutofillService : AutofillService() {
             parsed.confirmPasswordId?.let { add(it) }
         }
 
+        val isTrustedBrowserMissingDomain =
+            parsed.webDomain.isNullOrBlank() &&
+                !parsed.packageName.isNullOrBlank() &&
+                parsed.packageName in AutofillStructureParser.TRUSTED_BROWSER_PACKAGES
+
         val shouldOfferSuggestPassword =
-            parsed.passwordId != null && (parsed.isNewPasswordFlow || matches.isEmpty())
+            parsed.passwordId != null && (
+                parsed.isNewPasswordFlow ||
+                    (matches.isEmpty() && !isTrustedBrowserMissingDomain)
+                )
 
         val reservedSlots = 1 + if (shouldOfferSuggestPassword) 1 else 0
         val maxMatchChips = if (inlineSpecs.isNotEmpty() && maxInlineSlots > 0) {
@@ -372,13 +388,15 @@ class AiposAutofillService : AutofillService() {
             addSuggestPasswordDataset()
         }
 
+        val isPasswordOnlyScreen = parsed.passwordId != null && parsed.usernameId == null
+
         for ((idx, match) in matches.take(maxMatchChips).withIndex()) {
-            val primaryLabel = match.username.ifBlank { match.title }
-            val secondaryLabel = if (match.username.isNotBlank()) {
-                match.title
-            } else {
-                AutofillMatcher.extractCleanDomain(match.url).ifBlank { "AIPOS Vault" }
-            }
+            val (primaryLabel, secondaryLabel) = formatCredentialChipLabels(
+                title = match.title,
+                username = match.username,
+                url = match.url,
+                isPasswordOnlyScreen = isPasswordOnlyScreen
+            )
 
             val menuPresentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
                 setTextViewText(R.id.autofill_title, primaryLabel)
@@ -492,20 +510,31 @@ class AiposAutofillService : AutofillService() {
 
                 val matchingUserEntry = if (saveContext.username.isNotBlank()) {
                     matches.firstOrNull { it.username.equals(saveContext.username, ignoreCase = true) }
-                } else null
+                } else {
+                    matches.firstOrNull { it.username.isBlank() } ?: matches.firstOrNull()
+                }
 
-                if (matchingUserEntry != null) {
+                // Check all matched entries (including password-only / PIN entries with blank username)
+                // so already-saved PINs or passwords never trigger redundant Save prompts.
+                val entriesToCompare = if (saveContext.username.isNotBlank()) {
+                    val byUser = matches.filter { it.username.equals(saveContext.username, ignoreCase = true) }
+                    byUser.ifEmpty { matches.filter { it.username.isBlank() } }
+                } else {
+                    matches
+                }
+                val alreadySavedIdenticalPassword = entriesToCompare.any { entry ->
                     val existingDecrypted = try {
-                        if (matchingUserEntry.encryptedPassword.isNotBlank() && matchingUserEntry.iv.isNotBlank()) {
-                            cryptoManager.decrypt(matchingUserEntry.encryptedPassword, matchingUserEntry.iv)
+                        if (entry.encryptedPassword.isNotBlank() && entry.iv.isNotBlank()) {
+                            cryptoManager.decrypt(entry.encryptedPassword, entry.iv)
                         } else null
                     } catch (_: Exception) {
                         null
                     }
-                    if (existingDecrypted == saveContext.password) {
-                        callback.onSuccess()
-                        return@launch
-                    }
+                    existingDecrypted == saveContext.password
+                }
+                if (alreadySavedIdenticalPassword) {
+                    runCatching { callback.onSuccess() }
+                    return@launch
                 }
 
                 val token = PendingAutofillSaveStore.put(
@@ -618,5 +647,66 @@ class AiposAutofillService : AutofillService() {
         private const val REQUEST_CODE_SUGGEST = -1002
         private const val REQUEST_CODE_SAVE = -1003
         private const val REQUEST_CODE_OTP_BASE = 200000
+
+        private val SYSTEM_PIN_PACKAGES = setOf(
+            "com.android.settings",
+            "com.android.systemui",
+            "com.android.permissioncontroller"
+        )
+
+        /**
+         * Determines whether SaveInfo should be attached to a FillResponse.
+         * Suppresses save prompts on already-saved credentials, unknown browser contexts
+         * (missing webDomain), and OS settings PIN flows once an entry already exists.
+         */
+        internal fun shouldAttachSaveInfo(
+            savePromptEnabled: Boolean,
+            hasPasswordField: Boolean,
+            hasMatches: Boolean,
+            isNewPasswordFlow: Boolean,
+            webDomain: String?,
+            packageName: String?
+        ): Boolean {
+            if (!savePromptEnabled || !hasPasswordField) return false
+            val isTrustedBrowserMissingDomain =
+                webDomain.isNullOrBlank() &&
+                    !packageName.isNullOrBlank() &&
+                    packageName in AutofillStructureParser.TRUSTED_BROWSER_PACKAGES
+            if (isTrustedBrowserMissingDomain) return false
+
+            // For OS Settings / SystemUI PIN screens, once saved, never spam Save prompts on verify/remove/re-set
+            if (hasMatches && !packageName.isNullOrBlank() && packageName in SYSTEM_PIN_PACKAGES) {
+                return false
+            }
+
+            return !hasMatches || isNewPasswordFlow
+        }
+
+        /**
+         * Formats the inline keyboard chip title & subtitle. On Step 2 password-only pages
+         * (e.g., amazon.de after entering email), clearly labels the chip as a Password fill
+         * so users know 1 tap fills their saved password instead of re-entering their email.
+         */
+        internal fun formatCredentialChipLabels(
+            title: String,
+            username: String,
+            url: String,
+            isPasswordOnlyScreen: Boolean
+        ): Pair<String, String> {
+            if (isPasswordOnlyScreen) {
+                val primary = "Password • ${title.ifBlank { "AIPOS" }}"
+                val secondary = username.ifBlank {
+                    AutofillMatcher.extractCleanDomain(url).ifBlank { "Fill saved password" }
+                }
+                return primary to secondary
+            }
+            val primary = username.ifBlank { title }
+            val secondary = if (username.isNotBlank()) {
+                title
+            } else {
+                AutofillMatcher.extractCleanDomain(url).ifBlank { "AIPOS Vault" }
+            }
+            return primary to secondary
+        }
     }
 }
