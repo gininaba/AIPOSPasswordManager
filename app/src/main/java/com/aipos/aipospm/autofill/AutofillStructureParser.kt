@@ -48,35 +48,8 @@ data class ParsedSaveContext(
 @RequiresApi(Build.VERSION_CODES.O)
 object AutofillStructureParser {
 
-    val TRUSTED_BROWSER_PACKAGES = setOf(
-        "com.android.chrome",
-        "com.chrome.beta",
-        "com.chrome.dev",
-        "com.chrome.canary",
-        "org.mozilla.firefox",
-        "org.mozilla.firefox_beta",
-        "org.mozilla.fenix",
-        "org.mozilla.focus",
-        "org.mozilla.klar",
-        "io.github.forkmaintainers.iceraven",
-        "us.spotco.fennec_dos",
-        "com.brave.browser",
-        "com.brave.browser_beta",
-        "com.brave.browser_nightly",
-        "com.microsoft.emmx",
-        "com.opera.browser",
-        "com.opera.mini.native",
-        "com.opera.gx",
-        "com.vivaldi.browser",
-        "com.duckduckgo.mobile.android",
-        "com.sec.android.app.sbrowser",
-        "com.kiwibrowser.browser",
-        "org.cromite.cromite",
-        "app.vanadium.browser",
-        "org.torproject.torbrowser",
-        "eu.weblibre.gecko",
-        "eu.weblibre.gecko.alpha"
-    )
+    val TRUSTED_BROWSER_PACKAGES: Set<String>
+        get() = AutofillMatcher.TRUSTED_BROWSER_PACKAGES
 
     private val NON_TEXT_HTML_INPUT_TYPES = setOf(
         "hidden", "checkbox", "radio", "submit", "button", "reset",

@@ -30,14 +30,22 @@ class SessionAuditCache(
 ) {
     private val cache = ConcurrentHashMap<String, EntryAuditDigest>()
     private val keyLock = Any()
+    private var keyGeneration: Long = 0L
     private var sessionHmacKey: ByteArray = generateRandomKey()
+
+    fun currentGeneration(): Long = synchronized(keyLock) { keyGeneration }
 
     fun getOrCompute(
         cacheKey: String,
         decryptBytes: () -> ByteArray?,
         isBreachedBytes: (ByteArray) -> Boolean
     ): EntryAuditDigest {
-        cache[cacheKey]?.let { return it }
+        val startGen = synchronized(keyLock) { keyGeneration }
+        cache[cacheKey]?.let { cached ->
+            if (synchronized(keyLock) { keyGeneration == startGen }) {
+                return cached
+            }
+        }
 
         val plainBytes = try {
             decryptBytes()
@@ -45,23 +53,28 @@ class SessionAuditCache(
             null
         } ?: return EntryAuditDigest(hmacHex = "", isBreached = false, isAuditable = false)
 
-        val computed = try {
+        val (computed, computedGen) = try {
             if (isAllWhitespaceUtf8(plainBytes)) {
-                EntryAuditDigest(hmacHex = "", isBreached = false, isAuditable = false)
+                EntryAuditDigest(hmacHex = "", isBreached = false, isAuditable = false) to startGen
             } else {
                 val breached = isBreachedBytes(plainBytes)
-                val hmacHex = computeSessionHmacHex(plainBytes)
+                val (hmacHex, gen) = computeSessionHmacHexWithGeneration(plainBytes)
                 EntryAuditDigest(
                     hmacHex = hmacHex,
                     isBreached = breached,
                     isAuditable = true
-                )
+                ) to gen
             }
         } finally {
             plainBytes.fill(0)
         }
 
-        cache[cacheKey] = computed
+        // Only populate cache if the session key was not rotated mid-computation
+        synchronized(keyLock) {
+            if (keyGeneration == computedGen) {
+                cache[cacheKey] = computed
+            }
+        }
         return computed
     }
 
@@ -70,8 +83,9 @@ class SessionAuditCache(
     }
 
     fun clearAndRotateKey() {
-        cache.clear()
         synchronized(keyLock) {
+            keyGeneration++
+            cache.clear()
             sessionHmacKey.fill(0)
             sessionHmacKey = generateRandomKey()
         }
@@ -83,14 +97,14 @@ class SessionAuditCache(
         return ByteArray(32).also { secureRandom.nextBytes(it) }
     }
 
-    private fun computeSessionHmacHex(data: ByteArray): String {
-        val keyCopy = synchronized(keyLock) { sessionHmacKey.copyOf() }
+    private fun computeSessionHmacHexWithGeneration(data: ByteArray): Pair<String, Long> {
+        val (keyCopy, gen) = synchronized(keyLock) { sessionHmacKey.copyOf() to keyGeneration }
         return try {
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(keyCopy, "HmacSHA256"))
             val digest = mac.doFinal(data)
             try {
-                toLowerHex(digest)
+                toLowerHex(digest) to gen
             } finally {
                 digest.fill(0)
             }

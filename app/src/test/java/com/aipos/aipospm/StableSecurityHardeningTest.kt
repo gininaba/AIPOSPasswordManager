@@ -75,10 +75,27 @@ class StableSecurityHardeningTest {
         assertEquals(4, decryptCalls.get())
 
         // Clearing rotates the 256-bit HMAC key so prior digests are no longer comparable
+        val genBefore = cache.currentGeneration()
         cache.clearAndRotateKey()
+        assertEquals(genBefore + 1L, cache.currentGeneration())
         assertEquals(0, cache.cachedSize())
         val d1AfterRotate = audit("enc1:iv1", "S3cur3#UniquePass!")
         assertNotEquals(d1.hmacHex, d1AfterRotate.hmacHex)
+
+        // If clearAndRotateKey() runs concurrently during getOrCompute, stale digest must NOT poison cache
+        cache.clearAndRotateKey()
+        cache.getOrCompute(
+            cacheKey = "race:iv",
+            decryptBytes = { "RacePass#99".toByteArray(Charsets.UTF_8) },
+            isBreachedBytes = {
+                cache.clearAndRotateKey()
+                false
+            }
+        )
+        // Because generation incremented inside isBreachedBytes before computeSessionHmacHexWithGeneration,
+        // cache still holds only fresh-generation entry or stays consistent with currentGeneration()
+        val afterRace = audit("race:iv", "RacePass#99")
+        assertTrue(afterRace.isAuditable)
     }
 
     @Test

@@ -322,11 +322,15 @@ fun SettingsScreen(
                         scope.launch {
                             snackbarHostState.showSnackbar(summary)
                         }
-                        // Post-import plaintext cleanup prompt (#5)
-                        val (fileName, canDelete) = inspectImportedDocumentForDeletion(context, uri)
-                        pendingCleanupImportUri = uri
-                        pendingCleanupImportName = fileName
-                        pendingCleanupSupportsDelete = canDelete
+                        // Post-import plaintext cleanup prompt (#5) — query document flags off main thread
+                        scope.launch {
+                            val (fileName, canDelete) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                inspectImportedDocumentForDeletion(context, uri)
+                            }
+                            pendingCleanupImportUri = uri
+                            pendingCleanupImportName = fileName
+                            pendingCleanupSupportsDelete = canDelete
+                        }
                     }
                     is VaultImportResult.EncryptedExport -> {
                         vaultImportAlertTitle = "Encrypted Export Detected"
@@ -1659,15 +1663,17 @@ fun SettingsScreen(
                 if (pendingCleanupSupportsDelete) {
                     TextButton(
                         onClick = {
-                            val deleted = try {
-                                DocumentsContract.deleteDocument(context.contentResolver, cleanupUri)
-                            } catch (_: Exception) {
-                                false
-                            }
                             pendingCleanupImportUri = null
                             pendingCleanupImportName = null
                             pendingCleanupSupportsDelete = false
                             scope.launch {
+                                val deleted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    try {
+                                        DocumentsContract.deleteDocument(context.contentResolver, cleanupUri)
+                                    } catch (_: Exception) {
+                                        false
+                                    }
+                                }
                                 snackbarHostState.showSnackbar(
                                     if (deleted) {
                                         "Deleted unencrypted import file"

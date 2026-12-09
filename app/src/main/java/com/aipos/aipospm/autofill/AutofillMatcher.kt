@@ -12,6 +12,36 @@ import java.util.Locale
  */
 object AutofillMatcher {
 
+    val TRUSTED_BROWSER_PACKAGES = setOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "org.mozilla.firefox",
+        "org.mozilla.firefox_beta",
+        "org.mozilla.fenix",
+        "org.mozilla.focus",
+        "org.mozilla.klar",
+        "io.github.forkmaintainers.iceraven",
+        "us.spotco.fennec_dos",
+        "com.brave.browser",
+        "com.brave.browser_beta",
+        "com.brave.browser_nightly",
+        "com.microsoft.emmx",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.opera.gx",
+        "com.vivaldi.browser",
+        "com.duckduckgo.mobile.android",
+        "com.sec.android.app.sbrowser",
+        "com.kiwibrowser.browser",
+        "org.cromite.cromite",
+        "app.vanadium.browser",
+        "org.torproject.torbrowser",
+        "eu.weblibre.gecko",
+        "eu.weblibre.gecko.alpha"
+    )
+
     private val GENERIC_PACKAGE_TOKENS = setOf(
         "com", "org", "net", "io", "co", "app", "apps", "android", "mobile",
         "client", "login", "auth", "corp", "inc", "ltd", "dev", "official",
@@ -261,7 +291,7 @@ object AutofillMatcher {
         val isTrustedBrowserWithoutDomain =
             webDomain.isNullOrBlank() &&
                 !packageName.isNullOrBlank() &&
-                packageName in AutofillStructureParser.TRUSTED_BROWSER_PACKAGES
+                packageName in TRUSTED_BROWSER_PACKAGES
 
         val packageTokens = if (isTrustedBrowserWithoutDomain) {
             emptyList()

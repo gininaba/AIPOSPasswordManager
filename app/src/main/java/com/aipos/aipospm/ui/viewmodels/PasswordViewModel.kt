@@ -206,6 +206,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
             val hmacMap = mutableMapOf<String, MutableList<Int>>()
             var auditableCount = 0
             val appContext = getApplication<Application>()
+            val startGen = sessionAuditCache.currentGeneration()
+            var generationChanged = false
 
             for (entry in list) {
                 if (entry.excludeFromAudit) continue
@@ -216,6 +218,10 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     decryptBytes = { cryptoManager.decryptToBytes(entry.encryptedPassword, entry.iv) },
                     isBreachedBytes = { bytes -> PasswordBreachChecker.isPasswordBytesBreached(appContext, bytes) }
                 )
+                if (sessionAuditCache.currentGeneration() != startGen) {
+                    generationChanged = true
+                    break
+                }
                 if (!digest.isAuditable) continue
 
                 auditableCount++
@@ -224,6 +230,29 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 }
                 if (digest.hmacHex.isNotEmpty()) {
                     hmacMap.getOrPut(digest.hmacHex) { mutableListOf() }.add(entry.id)
+                }
+            }
+
+            // If key rotated mid-pass (e.g. app backgrounded), recompute cleanly under the current key
+            if (generationChanged) {
+                compIds.clear()
+                hmacMap.clear()
+                auditableCount = 0
+                for (entry in list) {
+                    if (entry.excludeFromAudit) continue
+                    if (entry.encryptedPassword.isBlank() || entry.iv.isBlank()) continue
+                    val cacheKey = "${entry.encryptedPassword}:${entry.iv}"
+                    val digest = sessionAuditCache.getOrCompute(
+                        cacheKey = cacheKey,
+                        decryptBytes = { cryptoManager.decryptToBytes(entry.encryptedPassword, entry.iv) },
+                        isBreachedBytes = { bytes -> PasswordBreachChecker.isPasswordBytesBreached(appContext, bytes) }
+                    )
+                    if (!digest.isAuditable) continue
+                    auditableCount++
+                    if (digest.isBreached) compIds.add(entry.id)
+                    if (digest.hmacHex.isNotEmpty()) {
+                        hmacMap.getOrPut(digest.hmacHex) { mutableListOf() }.add(entry.id)
+                    }
                 }
             }
 

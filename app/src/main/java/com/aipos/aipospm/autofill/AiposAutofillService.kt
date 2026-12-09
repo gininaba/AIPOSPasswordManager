@@ -305,7 +305,7 @@ class AiposAutofillService : AutofillService() {
         val isTrustedBrowserMissingDomain =
             parsed.webDomain.isNullOrBlank() &&
                 !parsed.packageName.isNullOrBlank() &&
-                parsed.packageName in AutofillStructureParser.TRUSTED_BROWSER_PACKAGES
+                parsed.packageName in AutofillMatcher.TRUSTED_BROWSER_PACKAGES
 
         val shouldOfferSuggestPassword =
             parsed.passwordId != null && (
@@ -650,7 +650,7 @@ class AiposAutofillService : AutofillService() {
             val isTrustedBrowserMissingDomain =
                 webDomain.isNullOrBlank() &&
                     !packageName.isNullOrBlank() &&
-                    packageName in AutofillStructureParser.TRUSTED_BROWSER_PACKAGES
+                    packageName in AutofillMatcher.TRUSTED_BROWSER_PACKAGES
             if (isTrustedBrowserMissingDomain) return false
 
             // For OS Settings / SystemUI PIN screens, once saved, never spam Save prompts on verify/remove/re-set
