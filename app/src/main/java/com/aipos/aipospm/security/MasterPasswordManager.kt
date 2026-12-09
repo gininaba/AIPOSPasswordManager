@@ -25,21 +25,25 @@ class MasterPasswordManager(context: Context) {
         private const val PREFS_NAME = "aipos_master_prefs"
         private const val KEY_PASSWORD_HASH = "master_password_hash"
         private const val KEY_SALT = "master_salt"
+        private const val KEY_PASSWORD_ITERATIONS = "master_password_iterations"
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout"
         private const val KEY_SCREEN_SECURITY_ENABLED = "screen_security_enabled"
         private const val KEY_RECOVERY_KEY_HASH = "recovery_key_hash"
         private const val KEY_RECOVERY_SALT = "recovery_salt"
+        private const val KEY_RECOVERY_ITERATIONS = "recovery_key_iterations"
         private const val KEY_RECOVERY_KEY_ENCRYPTED = "recovery_key_encrypted"
         private const val KEY_RECOVERY_KEY_IV = "recovery_key_iv"
         private const val KEY_FILE_HASH = "key_file_hash"
         private const val KEY_FILE_SALT = "key_file_salt"
+        private const val KEY_FILE_ITERATIONS = "key_file_iterations"
         private const val KEY_FILE_LABEL = "key_file_label"
         private const val KEY_FAILED_ATTEMPTS = "auth_failed_attempts"
         private const val KEY_LOCKOUT_UNTIL_ELAPSED_MS = "auth_lockout_until_elapsed_ms"
         private const val KEY_LOCKOUT_SAVED_ELAPSED_MS = "auth_lockout_saved_elapsed_ms"
         private const val KEY_LOCKOUT_UNTIL_WALL_MS = "auth_lockout_until_wall_ms"
-        private const val PBKDF2_ITERATIONS = 120_000
+        internal const val LEGACY_PBKDF2_ITERATIONS = 120_000
+        internal const val PBKDF2_ITERATIONS = 210_000
         private const val KEY_LENGTH = 256
         private const val SALT_LENGTH = 32
         private const val DEFAULT_AUTO_LOCK_TIMEOUT_MINUTES = 5
@@ -47,6 +51,30 @@ class MasterPasswordManager(context: Context) {
         internal const val MAX_LOCKOUT_DELAY_MS = 80_000L
 
         private val SECURE_RANDOM = SecureRandom()
+
+        internal fun resolveEffectiveIterations(storedIterations: Int): Int {
+            return if (storedIterations > 0) storedIterations else LEGACY_PBKDF2_ITERATIONS
+        }
+
+        internal fun needsIterationUpgrade(storedIterations: Int): Boolean {
+            return resolveEffectiveIterations(storedIterations) < PBKDF2_ITERATIONS
+        }
+
+        internal fun derivePbkdf2HashBytes(
+            secret: String,
+            salt: ByteArray,
+            iterations: Int = PBKDF2_ITERATIONS
+        ): ByteArray {
+            val chars = secret.toCharArray()
+            val spec = PBEKeySpec(chars, salt, iterations, KEY_LENGTH)
+            return try {
+                val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                factory.generateSecret(spec).encoded
+            } finally {
+                spec.clearPassword()
+                chars.fill('\u0000')
+            }
+        }
 
         /**
          * Pure exponential-backoff helper (5s, 10s, 20s, 40s, capped at 80s from attempt #5 onward).
@@ -203,27 +231,40 @@ class MasterPasswordManager(context: Context) {
      */
     fun setMasterPassword(password: String) {
         val salt = generateSalt()
-        val hash = hashPassword(password, salt)
+        val hash = hashPassword(password, salt, PBKDF2_ITERATIONS)
 
         prefs.edit()
             .putString(KEY_PASSWORD_HASH, hash)
             .putString(KEY_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putInt(KEY_PASSWORD_ITERATIONS, PBKDF2_ITERATIONS)
             .apply()
         resetFailedAttempts()
     }
 
     /**
      * Verify the entered password against the stored hash using constant-time comparison.
+     * Transparently upgrades legacy 120k PBKDF2 hashes to 210k iterations on successful unlock.
      */
     fun verifyMasterPassword(password: String): Boolean {
         if (getRemainingLockoutSeconds() > 0L) return false
         val storedHash = prefs.getString(KEY_PASSWORD_HASH, null) ?: return false
         val saltBase64 = prefs.getString(KEY_SALT, null) ?: return false
         val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+        val storedIterations = prefs.getInt(KEY_PASSWORD_ITERATIONS, 0)
+        val effectiveIterations = resolveEffectiveIterations(storedIterations)
 
-        val inputHash = hashPassword(password, salt)
+        val inputHash = hashPassword(password, salt, effectiveIterations)
         val matched = constantTimeEquals(storedHash, inputHash)
         if (matched) {
+            if (needsIterationUpgrade(storedIterations)) {
+                val upgradedSalt = generateSalt()
+                val upgradedHash = hashPassword(password, upgradedSalt, PBKDF2_ITERATIONS)
+                prefs.edit()
+                    .putString(KEY_PASSWORD_HASH, upgradedHash)
+                    .putString(KEY_SALT, Base64.encodeToString(upgradedSalt, Base64.NO_WRAP))
+                    .putInt(KEY_PASSWORD_ITERATIONS, PBKDF2_ITERATIONS)
+                    .apply()
+            }
             resetFailedAttempts()
         } else {
             recordFailedAttempt()
@@ -260,10 +301,11 @@ class MasterPasswordManager(context: Context) {
      */
     fun setKeyFile(fileDigestHex: String, label: String? = null) {
         val salt = generateSalt()
-        val hash = hashPassword(fileDigestHex, salt)
+        val hash = hashPassword(fileDigestHex, salt, PBKDF2_ITERATIONS)
         val editor = prefs.edit()
             .putString(KEY_FILE_HASH, hash)
             .putString(KEY_FILE_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putInt(KEY_FILE_ITERATIONS, PBKDF2_ITERATIONS)
         if (!label.isNullOrBlank()) {
             editor.putString(KEY_FILE_LABEL, label.trim())
         } else {
@@ -279,6 +321,7 @@ class MasterPasswordManager(context: Context) {
         prefs.edit()
             .remove(KEY_FILE_HASH)
             .remove(KEY_FILE_SALT)
+            .remove(KEY_FILE_ITERATIONS)
             .remove(KEY_FILE_LABEL)
             .apply()
     }
@@ -341,10 +384,21 @@ class MasterPasswordManager(context: Context) {
         val storedHash = prefs.getString(KEY_FILE_HASH, null) ?: return false
         val saltBase64 = prefs.getString(KEY_FILE_SALT, null) ?: return false
         val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+        val storedIterations = prefs.getInt(KEY_FILE_ITERATIONS, 0)
+        val effectiveIterations = resolveEffectiveIterations(storedIterations)
 
-        val inputHash = hashPassword(fileDigestHex, salt)
+        val inputHash = hashPassword(fileDigestHex, salt, effectiveIterations)
         val matched = constantTimeEquals(storedHash, inputHash)
         if (matched) {
+            if (needsIterationUpgrade(storedIterations)) {
+                val upgradedSalt = generateSalt()
+                val upgradedHash = hashPassword(fileDigestHex, upgradedSalt, PBKDF2_ITERATIONS)
+                prefs.edit()
+                    .putString(KEY_FILE_HASH, upgradedHash)
+                    .putString(KEY_FILE_SALT, Base64.encodeToString(upgradedSalt, Base64.NO_WRAP))
+                    .putInt(KEY_FILE_ITERATIONS, PBKDF2_ITERATIONS)
+                    .apply()
+            }
             resetFailedAttempts()
         } else {
             recordFailedAttempt()
@@ -402,12 +456,17 @@ class MasterPasswordManager(context: Context) {
         return salt
     }
 
-    private fun hashPassword(password: String, salt: ByteArray): String {
-        val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val hash = factory.generateSecret(spec).encoded
-        spec.clearPassword()
-        return Base64.encodeToString(hash, Base64.NO_WRAP)
+    private fun hashPassword(
+        password: String,
+        salt: ByteArray,
+        iterations: Int = PBKDF2_ITERATIONS
+    ): String {
+        val hash = derivePbkdf2HashBytes(password, salt, iterations)
+        return try {
+            Base64.encodeToString(hash, Base64.NO_WRAP)
+        } finally {
+            hash.fill(0)
+        }
     }
 
     /**
@@ -429,13 +488,14 @@ class MasterPasswordManager(context: Context) {
         
         val cleanKey = cleanRecoveryKey(formattedKey)
         val salt = generateSalt()
-        val hash = hashPassword(cleanKey, salt)
+        val hash = hashPassword(cleanKey, salt, PBKDF2_ITERATIONS)
         
         val (encrypted, iv) = cryptoManager.encrypt(formattedKey)
         
         prefs.edit()
             .putString(KEY_RECOVERY_KEY_HASH, hash)
             .putString(KEY_RECOVERY_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+            .putInt(KEY_RECOVERY_ITERATIONS, PBKDF2_ITERATIONS)
             .putString(KEY_RECOVERY_KEY_ENCRYPTED, encrypted)
             .putString(KEY_RECOVERY_KEY_IV, iv)
             .apply()
@@ -465,12 +525,13 @@ class MasterPasswordManager(context: Context) {
         val storedHash = prefs.getString(KEY_RECOVERY_KEY_HASH, null) ?: return false
         val saltBase64 = prefs.getString(KEY_RECOVERY_SALT, null) ?: return false
         val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+        val effectiveIterations = resolveEffectiveIterations(prefs.getInt(KEY_RECOVERY_ITERATIONS, 0))
         
         val cleanKey = cleanRecoveryKey(key)
         if (cleanKey.isBlank()) return false
 
         // 1. Direct hash check
-        val inputHash = hashPassword(cleanKey, salt)
+        val inputHash = hashPassword(cleanKey, salt, effectiveIterations)
         if (constantTimeEquals(storedHash, inputHash)) {
             resetFailedAttempts()
             return true
@@ -478,7 +539,7 @@ class MasterPasswordManager(context: Context) {
 
         // 2. If entered without "AIPOS" prefix, test with "AIPOS" prepended
         if (!cleanKey.startsWith("AIPOS")) {
-            val hashWithPrefix = hashPassword("AIPOS$cleanKey", salt)
+            val hashWithPrefix = hashPassword("AIPOS$cleanKey", salt, effectiveIterations)
             if (constantTimeEquals(storedHash, hashWithPrefix)) {
                 resetFailedAttempts()
                 return true
@@ -488,7 +549,7 @@ class MasterPasswordManager(context: Context) {
         // 3. If entered with "AIPOS" prefix, test with "AIPOS" stripped
         if (cleanKey.startsWith("AIPOS")) {
             val stripped = cleanKey.removePrefix("AIPOS")
-            val hashStripped = hashPassword(stripped, salt)
+            val hashStripped = hashPassword(stripped, salt, effectiveIterations)
             if (constantTimeEquals(storedHash, hashStripped)) {
                 resetFailedAttempts()
                 return true

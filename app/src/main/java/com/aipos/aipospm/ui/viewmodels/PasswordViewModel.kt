@@ -20,6 +20,7 @@ import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.EncryptedVaultException
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.PasswordBreachChecker
+import com.aipos.aipospm.security.SessionAuditCache
 import com.aipos.aipospm.security.VaultImportParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -155,10 +156,10 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     private val backupManager = BackupManager.shared
     private val gson = com.google.gson.Gson()
     private val vaultPrefs = VaultPreferencesManager.getInstance(application)
-    private val decryptionCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val sessionAuditCache = SessionAuditCache()
 
     fun clearDecryptionCache() {
-        decryptionCache.clear()
+        sessionAuditCache.clearAndRotateKey()
     }
 
     private val _sortOption = MutableStateFlow(vaultPrefs.getPasswordSortOption())
@@ -201,22 +202,31 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         .debounce(300L)
         .map { list ->
             val compIds = mutableSetOf<Int>()
-            val plainMap = mutableMapOf<String, MutableList<Int>>()
+            val hmacMap = mutableMapOf<String, MutableList<Int>>()
             var auditableCount = 0
+            val appContext = getApplication<Application>()
 
             for (entry in list) {
                 if (entry.excludeFromAudit) continue
-                val plain = decryptPassword(entry)
-                if (plain.isBlank() || plain == "*** Decryption failed ***") continue
+                if (entry.encryptedPassword.isBlank() || entry.iv.isBlank()) continue
+                val cacheKey = "${entry.encryptedPassword}:${entry.iv}"
+                val digest = sessionAuditCache.getOrCompute(
+                    cacheKey = cacheKey,
+                    decryptBytes = { cryptoManager.decryptToBytes(entry.encryptedPassword, entry.iv) },
+                    isBreachedBytes = { bytes -> PasswordBreachChecker.isPasswordBytesBreached(appContext, bytes) }
+                )
+                if (!digest.isAuditable) continue
 
                 auditableCount++
-                if (isPasswordBreached(plain)) {
+                if (digest.isBreached) {
                     compIds.add(entry.id)
                 }
-                plainMap.getOrPut(plain) { mutableListOf() }.add(entry.id)
+                if (digest.hmacHex.isNotEmpty()) {
+                    hmacMap.getOrPut(digest.hmacHex) { mutableListOf() }.add(entry.id)
+                }
             }
 
-            val rIds = plainMap.filter { it.value.size > 1 }.values.flatten().toSet()
+            val rIds = hmacMap.filter { it.value.size > 1 }.values.flatten().toSet()
             VaultAudit(
                 compromisedIds = compIds,
                 reusedIds = rIds,
@@ -459,9 +469,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 } else null
 
                 if (existing != null) {
-                    decryptionCache.remove("${existing.encryptedPassword}:${existing.iv}")
+                    sessionAuditCache.invalidate("${existing.encryptedPassword}:${existing.iv}")
                 }
-                decryptionCache["${encrypted}:${iv}"] = password
 
                 val now = System.currentTimeMillis()
                 val createdAt = existing?.createdAt ?: now
@@ -1153,14 +1162,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun decryptPassword(entry: PasswordEntry): String {
-        val cacheKey = "${entry.encryptedPassword}:${entry.iv}"
-        val cached = decryptionCache[cacheKey]
-        if (cached != null) return cached
-
         return try {
-            val decrypted = cryptoManager.decrypt(entry.encryptedPassword, entry.iv)
-            decryptionCache[cacheKey] = decrypted
-            decrypted
+            cryptoManager.decrypt(entry.encryptedPassword, entry.iv)
         } catch (e: Exception) {
             "*** Decryption failed ***"
         }

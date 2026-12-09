@@ -17,6 +17,7 @@ import com.aipos.aipospm.navigation.NavGraph
 import com.aipos.aipospm.navigation.Screen
 import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.MasterPasswordManager
+import com.aipos.aipospm.security.WindowSecurityHelper
 import com.aipos.aipospm.ui.theme.AIPOSPasswordManagerTheme
 import com.aipos.aipospm.ui.viewmodels.ApiKeyViewModel
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
@@ -56,6 +57,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        WindowSecurityHelper.applyOverlayProtection(this)
 
         // Initialize ViewModels
         authViewModel = ViewModelProvider(this)[AuthViewModel::class.java]

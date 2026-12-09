@@ -93,6 +93,7 @@ import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.MasterPasswordManager
+import com.aipos.aipospm.security.WindowSecurityHelper
 import com.aipos.aipospm.ui.components.VaultIconRegistry
 import com.aipos.aipospm.ui.theme.AIPOSPasswordManagerTheme
 import com.aipos.aipospm.ui.viewmodels.PasswordGeneratorViewModel
@@ -170,6 +171,7 @@ class AutofillAuthActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowSecurityHelper.applyOverlayProtection(this)
         AutofillSessionCache.ensureScreenOffObserver(this)
 
         if (masterPasswordManager.isScreenSecurityEnabled()) {

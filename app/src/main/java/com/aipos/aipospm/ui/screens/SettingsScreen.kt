@@ -1,6 +1,10 @@
 package com.aipos.aipospm.ui.screens
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import com.aipos.aipospm.MainActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -230,6 +234,9 @@ fun SettingsScreen(
     var isVaultImportInProgress by remember { mutableStateOf(false) }
     var vaultImportAlertTitle by remember { mutableStateOf<String?>(null) }
     var vaultImportAlertMessage by remember { mutableStateOf<String?>(null) }
+    var pendingCleanupImportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCleanupImportName by remember { mutableStateOf<String?>(null) }
+    var pendingCleanupSupportsDelete by remember { mutableStateOf(false) }
 
     var showKeyFileDialog by remember { mutableStateOf(false) }
     var keyFileDialogVerified by remember { mutableStateOf(false) }
@@ -315,6 +322,11 @@ fun SettingsScreen(
                         scope.launch {
                             snackbarHostState.showSnackbar(summary)
                         }
+                        // Post-import plaintext cleanup prompt (#5)
+                        val (fileName, canDelete) = inspectImportedDocumentForDeletion(context, uri)
+                        pendingCleanupImportUri = uri
+                        pendingCleanupImportName = fileName
+                        pendingCleanupSupportsDelete = canDelete
                     }
                     is VaultImportResult.EncryptedExport -> {
                         vaultImportAlertTitle = "Encrypted Export Detected"
@@ -1623,6 +1635,79 @@ fun SettingsScreen(
         )
     }
 
+    if (pendingCleanupImportUri != null) {
+        val cleanupUri = pendingCleanupImportUri!!
+        val displayName = pendingCleanupImportName ?: "the imported export file"
+        AlertDialog(
+            onDismissRequest = {
+                pendingCleanupImportUri = null
+                pendingCleanupImportName = null
+                pendingCleanupSupportsDelete = false
+            },
+            title = { Text("Delete Unencrypted Export File?") },
+            text = {
+                Text(
+                    text = if (pendingCleanupSupportsDelete) {
+                        "Your credentials are now safely encrypted inside AIPOS. Because \"$displayName\" contains unencrypted secrets on device storage, we recommend deleting it now."
+                    } else {
+                        "Your credentials are now safely encrypted inside AIPOS. Remember to delete \"$displayName\" from your device's Downloads or file manager so unencrypted secrets are not left behind."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                if (pendingCleanupSupportsDelete) {
+                    TextButton(
+                        onClick = {
+                            val deleted = try {
+                                DocumentsContract.deleteDocument(context.contentResolver, cleanupUri)
+                            } catch (_: Exception) {
+                                false
+                            }
+                            pendingCleanupImportUri = null
+                            pendingCleanupImportName = null
+                            pendingCleanupSupportsDelete = false
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (deleted) {
+                                        "Deleted unencrypted import file"
+                                    } else {
+                                        "Could not delete automatically — please remove it in your file manager"
+                                    }
+                                )
+                            }
+                        }
+                    ) {
+                        Text("Delete Import File", color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    TextButton(
+                        onClick = {
+                            pendingCleanupImportUri = null
+                            pendingCleanupImportName = null
+                            pendingCleanupSupportsDelete = false
+                        }
+                    ) {
+                        Text("Got It")
+                    }
+                }
+            },
+            dismissButton = if (pendingCleanupSupportsDelete) {
+                {
+                    TextButton(
+                        onClick = {
+                            pendingCleanupImportUri = null
+                            pendingCleanupImportName = null
+                            pendingCleanupSupportsDelete = false
+                        }
+                    ) {
+                        Text("Keep File")
+                    }
+                }
+            } else null
+        )
+    }
+
     if (vaultImportAlertTitle != null && vaultImportAlertMessage != null) {
         AlertDialog(
             onDismissRequest = {
@@ -1648,6 +1733,40 @@ fun SettingsScreen(
             }
         )
     }
+}
+
+private fun inspectImportedDocumentForDeletion(
+    context: Context,
+    uri: Uri
+): Pair<String?, Boolean> {
+    var displayName: String? = null
+    var supportsDelete = false
+    try {
+        val isDoc = DocumentsContract.isDocumentUri(context, uri)
+        val projection = if (isDoc) {
+            arrayOf(OpenableColumns.DISPLAY_NAME, DocumentsContract.Document.COLUMN_FLAGS)
+        } else {
+            arrayOf(OpenableColumns.DISPLAY_NAME)
+        }
+        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (nameIdx >= 0) {
+                    displayName = cursor.getString(nameIdx)
+                }
+                if (isDoc) {
+                    val flagsIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
+                    if (flagsIdx >= 0) {
+                        val flags = cursor.getInt(flagsIdx)
+                        supportsDelete = (flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0
+                    }
+                }
+            }
+        }
+    } catch (_: Exception) {
+        supportsDelete = false
+    }
+    return displayName to supportsDelete
 }
 
 @Composable

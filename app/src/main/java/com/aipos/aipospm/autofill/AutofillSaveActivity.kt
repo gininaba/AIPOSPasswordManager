@@ -66,6 +66,7 @@ import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.MasterPasswordManager
+import com.aipos.aipospm.security.WindowSecurityHelper
 import com.aipos.aipospm.ui.theme.AIPOSPasswordManagerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,6 +95,7 @@ class AutofillSaveActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowSecurityHelper.applyOverlayProtection(this)
 
         if (masterPasswordManager.isScreenSecurityEnabled()) {
             window.setFlags(

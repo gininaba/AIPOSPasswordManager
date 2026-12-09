@@ -78,10 +78,10 @@ class CryptoManager {
     }
 
     /**
-     * Decrypts the given encrypted text using the provided IV.
-     * @return The original plain text
+     * Decrypts the given encrypted payload into a mutable [ByteArray] so security-sensitive
+     * callers (such as background vault audits) can wipe plaintext bytes immediately after use.
      */
-    fun decrypt(encryptedBase64: String, ivBase64: String): String {
+    fun decryptToBytes(encryptedBase64: String, ivBase64: String): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         val iv = Base64.decode(ivBase64, Base64.NO_WRAP)
         val spec = GCMParameterSpec(GCM_TAG_LENGTH, iv)
@@ -89,8 +89,19 @@ class CryptoManager {
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), spec)
 
         val encryptedBytes = Base64.decode(encryptedBase64, Base64.NO_WRAP)
-        val decryptedBytes = cipher.doFinal(encryptedBytes)
+        return cipher.doFinal(encryptedBytes)
+    }
 
-        return String(decryptedBytes, Charsets.UTF_8)
+    /**
+     * Decrypts the given encrypted text using the provided IV.
+     * @return The original plain text
+     */
+    fun decrypt(encryptedBase64: String, ivBase64: String): String {
+        val decryptedBytes = decryptToBytes(encryptedBase64, ivBase64)
+        return try {
+            String(decryptedBytes, Charsets.UTF_8)
+        } finally {
+            decryptedBytes.fill(0)
+        }
     }
 }
