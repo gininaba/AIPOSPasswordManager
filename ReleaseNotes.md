@@ -1,5 +1,26 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-beta.8 (Beta Pre-Release — Security Hardening, Encrypted Notes at Rest & Local Key File Polish)
+
+> **Beta Testing Note:** This eighth beta build introduces **Room schema v8** (AES-256-GCM encryption of all `notes` at rest), **OWASP 210,000-iteration PBKDF2** transparent KDF upgrades, **overlay/tapjacking protection**, a **zero-plaintext HMAC vault audit cache**, **post-import plaintext cleanup prompts**, and community improvements to **Local Key File Unlock (#23)**—while keeping **zero `INTERNET` or `BLUETOOTH` permissions**. Please export an encrypted backup from **Settings → Export Encrypted Backup** before installing.
+
+- **Encrypted Notes at Rest (Room v7 → v8):**
+  - Password and API Key notes are now encrypted individually with **AES-256-GCM** using hardware-backed Android Keystore keys and unique per-entry random IVs (`encryptedNotes` + `notesIv`).
+  - Existing vaults migrate automatically on first launch (`MIGRATION_7_8`), encrypting every legacy non-empty note and wiping the old plaintext column to `""`. List and Trash cards now display a neutral `"Encrypted note"` indicator instead of leaking note previews.
+- **Local Key File Unlock Enhancements (#23):**
+  - **Extensionless Default Filename (`aipos`):** Generated key files now default to `"aipos"` (no `.key` extension) via `application/x-aipos` so automated `*.key` / `*.kdbx` / `*.wallet` scanners don't flag them, and Android 10+ overwrites safely truncate existing files (`"wt"`).
+  - **Printable 512-Bit UTF-8 Key Content:** Generated key files now contain **86 unpadded URL-safe Base64 ASCII characters** (512 bits of CSPRNG entropy, pure UTF-8 with no BOM, no trailing newline, and no spaces) so you can back up the exact string and regenerate the file byte-for-byte if lost—with an optional masked **Key File Text Backup** reveal/copy card (clipboard stays untouched unless you tap Copy). Existing binary `.key` / `.keyx` and arbitrary local files remain 100% supported.
+  - **Non-Lockout "Verify Key File" Diagnostics:** Test any backed-up or regenerated file inside **Settings → Security → Local Key File Unlock** without locking the vault or risking lockout—clearly distinguishing **Valid Key File**, **Formatting Drift** (secret matches, but extra UTF-8 BOM, trailing newline, or spaces were detected), **Wrong Key File**, and **Damaged/Unreadable File**.
+- **Overlay & Tapjacking Protection:**
+  - Enabled `Window.setHideOverlayWindows(true)` (Android 12+ via normal AOSP `HIDE_OVERLAY_WINDOWS` permission) and `decorView.filterTouchesWhenObscured = true` (API 24+) across `MainActivity`, `AutofillAuthActivity`, `AutofillSaveActivity`, and `PasskeyAuthActivity`.
+- **Zero-Plaintext Session Audit Cache:**
+  - Replaced in-memory plaintext password caching during background vault audits with `SessionAuditCache`, storing only `(hmacHex, isBreached, isAuditable)` under a random 256-bit ephemeral HMAC key (zeroed and rotated on `onStop()` / vault lock), with byte-level breach checking and immediate `ByteArray` wiping.
+- **210,000-Iteration PBKDF2 Upgrade & Post-Import Plaintext Cleanup:**
+  - Upgraded Master Password, Local Key File, and Emergency Recovery Key KDF derivation from `120,000` to **OWASP-recommended `210,000` PBKDF2-HMAC-SHA256 iterations**, transparently re-salting and upgrading legacy 120k verifiers on next successful unlock.
+  - Added a post-import security prompt after CSV / Bitwarden JSON imports offering 1-tap SAF deletion of the unencrypted export file on device storage (when supported by the document provider), and hardened encrypted backup overwrites with `"wt"` truncation.
+
+---
+
 ## What's New in v1.7.0-beta.7 (Beta Pre-Release — Local Key File Unlock, Bitwarden Passkey Import & Autofill Polish)
 
 > **Beta Testing Note:** This seventh beta build resolves community issues #21 (follow-up), #22, and #23—adding Local Key File Unlock, full Bitwarden JSON Passkey import, and fixing Amazon DE Step 2 & Posteo.de 6-box 2FA Autofill—while maintaining **zero `INTERNET` or `BLUETOOTH` permissions**.

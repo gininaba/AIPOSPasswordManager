@@ -38,34 +38,34 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
-            versionName = "1.7.0-beta.7",
-            minVersionCode = 18,
-            headline = "Local Key File Unlock, Bitwarden Passkey Import & Split-OTP / 2-Step Autofill Fixes",
+            versionName = "1.7.0-beta.8",
+            minVersionCode = 19,
+            headline = "Encrypted Notes at Rest, Overlay Protection, 210k PBKDF2 & Local Key File Polish",
             highlights = listOf(
                 ReleaseHighlight(
-                    title = "Local Key File Unlock (Zero Keyboard Typing)",
-                    description = "Unlock your vault, Autofill, and Passkey sheets using a generated 512-bit .key file or any existing local file (e.g. KeePassDX .keyx) via Android's document picker—immune to keyloggers with zero extra permissions.",
+                    title = "Encrypted Notes at Rest (AES-256-GCM)",
+                    description = "Password and API Key notes are now encrypted individually in SQLite using Android Keystore keys with automatic v7 → v8 migration and neutral list previews.",
                     icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(
-                    title = "Bitwarden JSON Passkey (fido2Credentials) Import",
-                    description = "Unencrypted Bitwarden JSON exports now automatically import FIDO2/WebAuthn ECDSA P-256 passkeys alongside passwords, TOTP secrets, folders, and secure notes—with automatic duplicate skipping.",
-                    icon = ReleaseHighlightIcon.PASSKEY
+                    title = "Local Key File Unlock Polish & Verify Tool",
+                    description = "Generated key files now save as extensionless \"aipos\" with printable 512-bit UTF-8 text (no BOM or newline) plus a non-lockout \"Verify Key File\" diagnostic in Settings.",
+                    icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(
-                    title = "Posteo 6-Box 2FA & Amazon DE Step-2 Autofill Fixes",
-                    description = "Fixed 6-box numeric split TOTP filling (e.g. Posteo \"Einmal-Passwort\"), kept the 45s 2-step grace cache intact across Android service unbinds, and filtered hidden inputs & \"Passwort einblenden\" checkboxes so Step 2 cleanly shows \"Password • <Site>\".",
-                    icon = ReleaseHighlightIcon.AUTOFILL
+                    title = "Overlay Protection, Zero-Plaintext Audit & 210k KDF",
+                    description = "Added tapjacking/overlay window protection (Android 12+), replaced plaintext audit caching with ephemeral HMAC digests, and upgraded auth hashing to 210,000 PBKDF2 iterations.",
+                    icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(
-                    title = "Material 3 Overhaul & 2.8 MB R8 Build",
-                    description = "Full Material 3 / Material You redesign with System / Light / Dark + Dynamic Color settings, high-FPS large-vault scrolling, smooth drag reorder, and R8 + ART Baseline Profiles.",
-                    icon = ReleaseHighlightIcon.UPDATES
-                ),
-                ReleaseHighlight(
-                    title = "Settings Backup & First-Launch Restore",
-                    description = "Bundle app preferences (including Theme & Dynamic Color) inside encrypted .bin backups (v8) and restore your full vault right from the first-launch Setup screen.",
+                    title = "Post-Import Plaintext Cleanup & Bitwarden Passkeys",
+                    description = "Prompts to delete unencrypted CSV/JSON export files right after importing credentials and Bitwarden fido2Credentials passkeys.",
                     icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Posteo 6-Box 2FA, Amazon DE Step 2 & Material 3",
+                    description = "Includes 6-box split TOTP autofill, 45s 2-step login continuity, Material 3 / Material You theme controls, smooth drag reorder, and 2.8 MB R8 optimization.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
                 )
             )
         ),
