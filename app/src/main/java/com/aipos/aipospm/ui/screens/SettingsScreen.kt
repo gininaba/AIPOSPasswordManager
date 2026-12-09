@@ -231,6 +231,57 @@ fun SettingsScreen(
     var vaultImportAlertTitle by remember { mutableStateOf<String?>(null) }
     var vaultImportAlertMessage by remember { mutableStateOf<String?>(null) }
 
+    var showKeyFileDialog by remember { mutableStateOf(false) }
+    var keyFileDialogVerified by remember { mutableStateOf(false) }
+    var keyFileVerifyPassword by remember { mutableStateOf("") }
+    var keyFileVerifyVisible by remember { mutableStateOf(false) }
+    var keyFileVerifyError by remember { mutableStateOf<String?>(null) }
+    var isKeyFileBusy by remember { mutableStateOf(false) }
+
+    val generateKeyFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            isKeyFileBusy = true
+            authViewModel.generateAndEnrollKeyFile(uri) { success, err ->
+                isKeyFileBusy = false
+                if (success) {
+                    showKeyFileDialog = false
+                    keyFileDialogVerified = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Key file created and enabled for unlock")
+                    }
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(err ?: "Failed to create key file")
+                    }
+                }
+            }
+        }
+    }
+
+    val selectExistingKeyFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            isKeyFileBusy = true
+            authViewModel.enrollExistingKeyFile(uri) { success, err ->
+                isKeyFileBusy = false
+                if (success) {
+                    showKeyFileDialog = false
+                    keyFileDialogVerified = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Local key file enabled for unlock")
+                    }
+                } else {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(err ?: "Failed to enroll key file")
+                    }
+                }
+            }
+        }
+    }
+
     val vaultImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -247,9 +298,22 @@ fun SettingsScreen(
                 isVaultImportInProgress = false
                 when (result) {
                     is VaultImportResult.Success -> {
-                        val label = if (result.count == 1) "credential" else "credentials"
+                        val credLabel = if (result.count == 1) "credential" else "credentials"
+                        val pkLabel = if (result.passkeyCount == 1) "passkey" else "passkeys"
+                        val summary = when {
+                            result.count > 0 && result.passkeyCount > 0 ->
+                                "Successfully imported ${result.count} $credLabel and ${result.passkeyCount} $pkLabel"
+                            result.passkeyCount > 0 ->
+                                "Successfully imported ${result.passkeyCount} $pkLabel"
+                            result.count == 0 && result.skippedPasskeyCount > 0 -> {
+                                val skipLabel = if (result.skippedPasskeyCount == 1) "passkey is" else "passkeys are"
+                                "All ${result.skippedPasskeyCount} $skipLabel already in your vault"
+                            }
+                            else ->
+                                "Successfully imported ${result.count} $credLabel"
+                        }
                         scope.launch {
-                            snackbarHostState.showSnackbar("Successfully imported ${result.count} $label")
+                            snackbarHostState.showSnackbar(summary)
                         }
                     }
                     is VaultImportResult.EncryptedExport -> {
@@ -652,6 +716,34 @@ fun SettingsScreen(
                         SettingsGroupDivider()
                     }
 
+                    SettingsNavigationRow(
+                        title = "Local Key File Unlock",
+                        subtitle = if (authState.isKeyFileEnabled) {
+                            val label = authState.keyFileLabel ?: "Configured"
+                            "Active ($label) — unlock without typing on keyboard"
+                        } else {
+                            "Unlock vault with a local key file (immune to keyloggers)"
+                        },
+                        badgeText = if (authState.isKeyFileEnabled) "Active" else "Off",
+                        badgeContainerColor = if (authState.isKeyFileEnabled) semantic.successContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        badgeContentColor = if (authState.isKeyFileEnabled) semantic.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = {
+                            keyFileDialogVerified = false
+                            keyFileVerifyPassword = ""
+                            keyFileVerifyVisible = false
+                            keyFileVerifyError = null
+                            showKeyFileDialog = true
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                    SettingsGroupDivider()
+
                     // Auto-Lock Timeout row
                     Row(
                         modifier = Modifier
@@ -1053,7 +1145,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Import credentials from Bitwarden (unencrypted JSON or CSV), KeePass, or 1Password CSV exports—processed 100% offline.",
+                            text = "Import credentials and passkeys from Bitwarden (unencrypted JSON or CSV), KeePass, or 1Password CSV exports—processed 100% offline.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1377,6 +1469,155 @@ fun SettingsScreen(
                     decryptedRecoveryKey = ""
                 }) {
                     Text("Close")
+                }
+            }
+        )
+    }
+
+    if (showKeyFileDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isKeyFileBusy) {
+                    showKeyFileDialog = false
+                    keyFileDialogVerified = false
+                    keyFileVerifyPassword = ""
+                    keyFileVerifyError = null
+                }
+            },
+            title = { Text("Local Key File Unlock") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (!keyFileDialogVerified) {
+                        Text(
+                            text = "Enter your master password to configure or manage Local Key File Unlock.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        OutlinedTextField(
+                            value = keyFileVerifyPassword,
+                            onValueChange = {
+                                keyFileVerifyPassword = it
+                                keyFileVerifyError = null
+                            },
+                            label = { Text("Master Password") },
+                            singleLine = true,
+                            visualTransformation = if (keyFileVerifyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { keyFileVerifyVisible = !keyFileVerifyVisible }) {
+                                    Icon(
+                                        imageVector = if (keyFileVerifyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                        contentDescription = null
+                                    )
+                                }
+                            },
+                            isError = keyFileVerifyError != null,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        if (keyFileVerifyError != null) {
+                            Text(
+                                text = keyFileVerifyError!!,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Unlock AIPOS by selecting a local key file without typing on any keyboard. " +
+                                "You can generate a fresh 512-bit .key file or choose any existing local file (such as a KeePassDX .keyx file). " +
+                                "Your Master Password and Emergency Recovery Key always remain available as fallback.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (authState.isKeyFileEnabled) {
+                            Text(
+                                text = "Current key file: ${authState.keyFileLabel ?: "Configured"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                MainActivity.setExpectingExternalActivity(true)
+                                generateKeyFileLauncher.launch("aipos-vault.key")
+                            },
+                            enabled = !isKeyFileBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                if (isKeyFileBusy) "Working..."
+                                else if (authState.isKeyFileEnabled) "Generate New Key File (.key)"
+                                else "Generate & Save Key File (.key)"
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = {
+                                MainActivity.setExpectingExternalActivity(true)
+                                selectExistingKeyFileLauncher.launch(arrayOf("*/*"))
+                            },
+                            enabled = !isKeyFileBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Choose Existing Local File")
+                        }
+                        if (authState.isKeyFileEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    authViewModel.disableKeyFile()
+                                    showKeyFileDialog = false
+                                    keyFileDialogVerified = false
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("Local Key File Unlock disabled")
+                                    }
+                                },
+                                enabled = !isKeyFileBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error
+                                )
+                            ) {
+                                Text("Disable Key File Unlock")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!keyFileDialogVerified) {
+                    TextButton(
+                        onClick = {
+                            if (isKeyFileBusy) return@TextButton
+                            isKeyFileBusy = true
+                            keyFileVerifyError = null
+                            authViewModel.verifyMasterPasswordForAction(keyFileVerifyPassword) { ok, err ->
+                                isKeyFileBusy = false
+                                if (ok) {
+                                    keyFileVerifyPassword = ""
+                                    keyFileDialogVerified = true
+                                } else {
+                                    keyFileVerifyError = err ?: "Incorrect master password"
+                                }
+                            }
+                        },
+                        enabled = !isKeyFileBusy && keyFileVerifyPassword.isNotBlank()
+                    ) {
+                        Text(if (isKeyFileBusy) "Verifying..." else "Continue")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showKeyFileDialog = false
+                        keyFileDialogVerified = false
+                        keyFileVerifyPassword = ""
+                        keyFileVerifyError = null
+                    },
+                    enabled = !isKeyFileBusy
+                ) {
+                    Text(if (keyFileDialogVerified) "Close" else "Cancel")
                 }
             }
         )

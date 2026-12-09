@@ -15,7 +15,9 @@ import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -168,6 +170,7 @@ class AutofillAuthActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AutofillSessionCache.ensureScreenOffObserver(this)
 
         if (masterPasswordManager.isScreenSecurityEnabled()) {
             window.setFlags(
@@ -306,6 +309,43 @@ class AutofillAuthActivity : FragmentActivity() {
         var masterPasswordVisible by remember { mutableStateOf(false) }
         var isVerifying by remember { mutableStateOf(false) }
         var errorMessage by remember { mutableStateOf<String?>(null) }
+        val isKeyFileEnabled = remember { masterPasswordManager.isKeyFileEnabled() }
+
+        val keyFileLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri == null || isVerifying) return@rememberLauncherForActivityResult
+            isVerifying = true
+            errorMessage = null
+            lifecycleScope.launch {
+                val verifyResult = masterPasswordManager.verifyKeyFileUri(contentResolver, uri)
+                isVerifying = false
+                when (verifyResult) {
+                    is MasterPasswordManager.KeyFileVerifyResult.Success -> {
+                        masterPasswordInput = ""
+                        isAuthenticated = true
+                        showPasswordSheet = false
+                        if ((currentMode == MODE_FILL_ENTRY || currentMode == MODE_FILL_OTP) && targetEntryId > 0) {
+                            val entry = withContext(Dispatchers.IO) {
+                                database.passwordDao().getActivePasswordByIdSync(targetEntryId)
+                            }
+                            if (entry != null) {
+                                if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
+                                    fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = true)
+                                } else {
+                                    fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
+                                }
+                            } else {
+                                onDismiss()
+                            }
+                        }
+                    }
+                    is MasterPasswordManager.KeyFileVerifyResult.Error -> {
+                        errorMessage = verifyResult.message
+                    }
+                }
+            }
+        }
 
         var allPasswords by remember { mutableStateOf<List<PasswordEntry>>(emptyList()) }
         var suggestedPasswords by remember { mutableStateOf<List<PasswordEntry>>(emptyList()) }
@@ -454,6 +494,10 @@ class AutofillAuthActivity : FragmentActivity() {
                                 onToggleVisible = { masterPasswordVisible = !masterPasswordVisible },
                                 errorMessage = errorMessage,
                                 isVerifying = isVerifying,
+                                isKeyFileEnabled = isKeyFileEnabled,
+                                onUseKeyFile = {
+                                    keyFileLauncher.launch(arrayOf("*/*"))
+                                },
                                 onCancel = onDismiss,
                                 onUnlock = {
                                     if (isVerifying) return@MasterPasswordUnlockSection
@@ -639,11 +683,17 @@ class AutofillAuthActivity : FragmentActivity() {
         onToggleVisible: () -> Unit,
         errorMessage: String?,
         isVerifying: Boolean,
+        isKeyFileEnabled: Boolean,
+        onUseKeyFile: () -> Unit,
         onCancel: () -> Unit,
         onUnlock: () -> Unit
     ) {
         Text(
-            text = "Enter your Master Password to unlock autofill",
+            text = if (isKeyFileEnabled) {
+                "Enter your Master Password or select your Key File to unlock autofill"
+            } else {
+                "Enter your Master Password to unlock autofill"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -686,18 +736,34 @@ class AutofillAuthActivity : FragmentActivity() {
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            TextButton(onClick = onCancel, enabled = !isVerifying) {
-                Text("Cancel")
+            if (isKeyFileEnabled) {
+                TextButton(onClick = onUseKeyFile, enabled = !isVerifying) {
+                    Icon(
+                        imageVector = Icons.Default.Key,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Key File")
+                }
+            } else {
+                Spacer(modifier = Modifier.width(1.dp))
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Button(
-                onClick = onUnlock,
-                enabled = !isVerifying && password.isNotBlank(),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Text(if (isVerifying) "Verifying..." else "Unlock")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCancel, enabled = !isVerifying) {
+                    Text("Cancel")
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onUnlock,
+                    enabled = !isVerifying && password.isNotBlank(),
+                    shape = RoundedCornerShape(24.dp)
+                ) {
+                    Text(if (isVerifying) "Verifying..." else "Unlock")
+                }
             }
         }
     }

@@ -1,9 +1,12 @@
 package com.aipos.aipospm.ui.viewmodels
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aipos.aipospm.security.KeyFileCrypto
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.PasswordBreachChecker
 import com.aipos.aipospm.security.PasswordStrengthEvaluator
@@ -20,6 +23,8 @@ data class AuthUiState(
     val isAuthenticated: Boolean = false,
     val isMasterPasswordSet: Boolean = false,
     val isBiometricEnabled: Boolean = false,
+    val isKeyFileEnabled: Boolean = false,
+    val keyFileLabel: String? = null,
     val error: String? = null,
     val passwordStrength: PasswordStrength = PasswordStrength.NONE,
     val autoLockTimeout: Int = 5,
@@ -43,6 +48,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         AuthUiState(
             isMasterPasswordSet = masterPasswordManager.isMasterPasswordSet(),
             isBiometricEnabled = masterPasswordManager.isBiometricEnabled(),
+            isKeyFileEnabled = masterPasswordManager.isKeyFileEnabled(),
+            keyFileLabel = masterPasswordManager.getKeyFileLabel(),
             autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
             isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
         )
@@ -177,6 +184,135 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(isBiometricEnabled = enabled)
     }
 
+    private fun resolveUriDisplayName(uri: Uri): String? {
+        return try {
+            getApplication<Application>().contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Verifies a user-selected local key file without keyboard input (#23).
+     */
+    fun verifyKeyFile(uri: Uri, onResult: (Boolean) -> Unit = {}) {
+        if (_uiState.value.isLoading) return
+        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
+        viewModelScope.launch {
+            when (val res = masterPasswordManager.verifyKeyFileUri(getApplication<Application>().contentResolver, uri)) {
+                is MasterPasswordManager.KeyFileVerifyResult.Success -> {
+                    _uiState.value = _uiState.value.copy(isLoading = false, isAuthenticated = true, error = null)
+                    onResult(true)
+                }
+                is MasterPasswordManager.KeyFileVerifyResult.Error -> {
+                    _uiState.value = _uiState.value.copy(isLoading = false, error = res.message)
+                    onResult(false)
+                }
+            }
+        }
+    }
+
+    /**
+     * Enrolls an existing local file (e.g. a KeePassDX .keyx file or any local file) as the vault key file.
+     */
+    fun enrollExistingKeyFile(
+        uri: Uri,
+        onResult: (success: Boolean, errorMessage: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                try {
+                    val label = resolveUriDisplayName(uri)
+                    val digestRes = getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
+                        KeyFileCrypto.hashStreamToHex(stream)
+                    } ?: Result.failure(IllegalStateException("Could not open the selected file."))
+                    digestRes.map { it to label }
+                } catch (e: Exception) {
+                    Result.failure(IllegalStateException("Could not read file: ${e.message}", e))
+                }
+            }
+
+            val (digestHex, label) = readResult.getOrElse { err ->
+                onResult(false, err.message ?: "Could not enroll key file")
+                return@launch
+            }
+
+            withContext(Dispatchers.Default) {
+                masterPasswordManager.setKeyFile(digestHex, label)
+            }
+            _uiState.value = _uiState.value.copy(
+                isKeyFileEnabled = true,
+                keyFileLabel = masterPasswordManager.getKeyFileLabel()
+            )
+            onResult(true, null)
+        }
+    }
+
+    /**
+     * Generates a fresh 512-bit random key file, writes it to the user-chosen SAF destination URI,
+     * and enrolls its salted hash for Key File Unlock.
+     */
+    fun generateAndEnrollKeyFile(
+        uri: Uri,
+        onResult: (success: Boolean, errorMessage: String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                val rawKeyBytes = KeyFileCrypto.generateKeyFileBytes()
+                try {
+                    val outputStream = getApplication<Application>().contentResolver.openOutputStream(uri)
+                        ?: return@withContext Result.failure<Pair<String, String?>>(
+                            IllegalStateException("Could not write to the selected location.")
+                        )
+                    outputStream.use { out ->
+                        out.write(rawKeyBytes)
+                        out.flush()
+                    }
+                    val digestHex = KeyFileCrypto.hashBytesToHex(rawKeyBytes).getOrThrow()
+                    val label = resolveUriDisplayName(uri)
+                    Result.success(digestHex to label)
+                } catch (e: Exception) {
+                    Result.failure(IllegalStateException("Failed to create key file: ${e.message}", e))
+                } finally {
+                    rawKeyBytes.fill(0)
+                }
+            }
+
+            val (digestHex, label) = result.getOrElse { err ->
+                onResult(false, err.message ?: "Failed to generate key file")
+                return@launch
+            }
+
+            withContext(Dispatchers.Default) {
+                masterPasswordManager.setKeyFile(digestHex, label)
+            }
+            _uiState.value = _uiState.value.copy(
+                isKeyFileEnabled = true,
+                keyFileLabel = masterPasswordManager.getKeyFileLabel()
+            )
+            onResult(true, null)
+        }
+    }
+
+    fun disableKeyFile() {
+        masterPasswordManager.removeKeyFile()
+        _uiState.value = _uiState.value.copy(
+            isKeyFileEnabled = false,
+            keyFileLabel = null
+        )
+    }
+
     fun changeMasterPassword(
         oldPassword: String,
         newPassword: String,
@@ -249,6 +385,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(
             isMasterPasswordSet = masterPasswordManager.isMasterPasswordSet(),
             isBiometricEnabled = masterPasswordManager.isBiometricEnabled(),
+            isKeyFileEnabled = masterPasswordManager.isKeyFileEnabled(),
+            keyFileLabel = masterPasswordManager.getKeyFileLabel(),
             autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
             isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
         )

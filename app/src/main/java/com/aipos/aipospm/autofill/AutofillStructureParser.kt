@@ -78,16 +78,50 @@ object AutofillStructureParser {
         "eu.weblibre.gecko.alpha"
     )
 
+    private val NON_TEXT_HTML_INPUT_TYPES = setOf(
+        "hidden", "checkbox", "radio", "submit", "button", "reset",
+        "image", "file", "range", "color", "date", "datetime-local",
+        "month", "week", "time"
+    )
+
+    private val HIDDEN_CSS_CLASS_TOKENS = setOf(
+        "aok-hidden", "a-hidden", "d-none", "hidden",
+        "sr-only", "visually-hidden", "u-hidden", "is-hidden"
+    )
+
+    private val NON_INPUT_VIEW_SIMPLE_NAMES = setOf(
+        "checkbox", "appcompatcheckbox", "materialcheckbox",
+        "radiobutton", "appcompatradiobutton", "materialradiobutton",
+        "switch", "switchcompat", "materialswitch", "togglebutton", "compoundbutton",
+        "button", "appcompatbutton", "materialbutton", "imagebutton", "appcompatimagebutton",
+        "imageview", "appcompatimageview", "seekbar", "progressbar", "spinner",
+        "textview", "appcompattextview", "materialtextview"
+    )
+
+    internal data class OtpCandidateDescriptor(
+        val isFocused: Boolean,
+        val isVisible: Boolean,
+        val isPassword: Boolean,
+        val isUsername: Boolean,
+        val isOtp: Boolean,
+        val isSingleCharOtpBox: Boolean,
+        val isNumericOrTel: Boolean,
+        val isEditableText: Boolean,
+        val isNonLogin: Boolean
+    )
+
     private data class CandidateNode(
         val autofillId: AutofillId,
         val isFocused: Boolean,
         val isVisible: Boolean,
+        val hasNonZeroBounds: Boolean,
         val isPassword: Boolean,
         val isNewPassword: Boolean,
         val isConfirmPassword: Boolean,
         val isUsername: Boolean,
         val isOtp: Boolean,
         val isSingleCharOtpBox: Boolean,
+        val isNumericOrTel: Boolean,
         val isEditableText: Boolean,
         val isNonLogin: Boolean,
         val currentText: String?
@@ -95,15 +129,16 @@ object AutofillStructureParser {
 
     fun parse(structure: AssistStructure, isManualRequest: Boolean = false): ParsedAutofillStructure {
         var foundWebDomain: String? = null
+        var hasOtpPageContext = false
         val packageName = structure.activityComponent?.packageName
         val allowWebDomain = packageName != null && packageName in TRUSTED_BROWSER_PACKAGES
-        val candidates = mutableListOf<CandidateNode>()
+        val rawCandidates = mutableListOf<CandidateNode>()
 
         for (i in 0 until structure.windowNodeCount) {
             val windowNode = structure.getWindowNodeAt(i)
             val root = windowNode.rootViewNode ?: continue
 
-            traverseNode(root) { node ->
+            traverseNode(root) { node, isEffectivelyVisible ->
                 if (allowWebDomain && foundWebDomain.isNullOrBlank() && !node.webDomain.isNullOrBlank()) {
                     val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         node.webScheme?.lowercase(Locale.ROOT)
@@ -114,13 +149,27 @@ object AutofillStructureParser {
                     }
                 }
 
+                if (!hasOtpPageContext && isEffectivelyVisible) {
+                    val textSnippet = node.text?.toString()?.takeIf { it.isNotBlank() }?.take(256)
+                        ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.take(256)
+                    if (textSnippet != null && isOtpPageContextText(textSnippet)) {
+                        hasOtpPageContext = true
+                    }
+                }
+
                 val autofillId = node.autofillId ?: return@traverseNode
-                val isVisible = node.visibility == View.VISIBLE
-                val isPwd = isPasswordField(node)
+                // Strictly ignore non-fillable elements (checkboxes like "Passwort einblenden",
+                // hidden inputs like <input type="hidden" name="email">, labels, links, buttons).
+                if (!isFillableTextNode(node)) return@traverseNode
+
+                // Evaluate OTP BEFORE password so German "Einmal-Passwort" / "One-time password"
+                // is never misclassified as a login password field.
+                val isOtp = isOtpField(node)
+                val isPwd = if (isOtp) false else isPasswordField(node)
                 val isNewPwd = if (isPwd) isNewPasswordField(node) else false
                 val isConfirmPwd = if (isPwd) isConfirmPasswordField(node) else false
-                val isOtp = if (isPwd) false else isOtpField(node)
                 val isSingleCharBox = if (isPwd) false else isSingleCharOtpBox(node)
+                val isNumericOrTel = if (isPwd) false else isNumericOrTelInput(node)
                 val isUser = if (isPwd || isOtp || isSingleCharBox) false else isUsernameField(node)
                 val isEditable = isEditableTextField(node)
                 val isNonLogin = if (isPwd || isOtp || isUser) false else isNonLoginInput(
@@ -130,17 +179,20 @@ object AutofillStructureParser {
                 )
 
                 if (isPwd || isUser || isOtp || isSingleCharBox || isEditable) {
-                    candidates.add(
+                    rawCandidates.add(
                         CandidateNode(
                             autofillId = autofillId,
                             isFocused = node.isFocused,
-                            isVisible = isVisible,
+                            // A currently focused node is always interactive even if a buggy ancestor sets aria-hidden
+                            isVisible = isEffectivelyVisible || node.isFocused,
+                            hasNonZeroBounds = node.width > 0 && node.height > 0,
                             isPassword = isPwd,
                             isNewPassword = isNewPwd,
                             isConfirmPassword = isConfirmPwd,
                             isUsername = isUser,
                             isOtp = isOtp,
                             isSingleCharOtpBox = isSingleCharBox,
+                            isNumericOrTel = isNumericOrTel,
                             isEditableText = isEditable,
                             isNonLogin = isNonLogin,
                             currentText = extractNodeText(node)
@@ -150,23 +202,45 @@ object AutofillStructureParser {
             }
         }
 
-        val focusedCandidate = candidates.firstOrNull { it.isFocused }
-        val passwordCandidates = candidates.filter { it.isPassword }
-
-        // Detect OTP / 2FA fields (either split 4..8 single-char boxes like eBay or explicit single OTP field)
-        val splitOtpBoxes = extractSplitOtpGroup(candidates)
-        val explicitOtpFields = candidates.filter { it.isOtp }.map { it.autofillId }
-
-        val otpFieldIds: List<AutofillId> = when {
-            splitOtpBoxes.isNotEmpty() && (focusedCandidate == null || !focusedCandidate.isPassword) -> splitOtpBoxes
-            explicitOtpFields.size in 4..8 && passwordCandidates.isEmpty() -> explicitOtpFields
-            focusedCandidate?.isOtp == true -> listOf(focusedCandidate.autofillId)
-            explicitOtpFields.isNotEmpty() && passwordCandidates.isEmpty() -> listOf(explicitOtpFields.first())
-            else -> emptyList()
+        // If the browser populates real layout bounds (focused input has width/height > 0),
+        // treat zero-sized non-focused inputs (CSS display:none / collapsed step-1 inputs) as invisible.
+        val focusedRaw = rawCandidates.firstOrNull { it.isFocused }
+        val candidates = if (focusedRaw?.hasNonZeroBounds == true) {
+            rawCandidates.map { c ->
+                if (!c.isFocused && !c.hasNonZeroBounds) c.copy(isVisible = false) else c
+            }
+        } else {
+            rawCandidates
         }
 
-        // If this screen is clearly an OTP verification step (no password fields), do not confuse OTP boxes with username
-        if (otpFieldIds.isNotEmpty() && passwordCandidates.isEmpty()) {
+        val focusedCandidate = candidates.firstOrNull { it.isFocused }
+        val passwordCandidates = candidates.filter { it.isPassword }
+        val visiblePasswordCandidates = passwordCandidates.filter { it.isVisible }
+
+        // Detect OTP / 2FA fields (single OTP input or split 4..8 digit boxes like eBay / Posteo)
+        val otpIndices = resolveOtpFieldIndices(
+            candidates = candidates.map {
+                OtpCandidateDescriptor(
+                    isFocused = it.isFocused,
+                    isVisible = it.isVisible,
+                    isPassword = it.isPassword,
+                    isUsername = it.isUsername,
+                    isOtp = it.isOtp,
+                    isSingleCharOtpBox = it.isSingleCharOtpBox,
+                    isNumericOrTel = it.isNumericOrTel,
+                    isEditableText = it.isEditableText,
+                    isNonLogin = it.isNonLogin
+                )
+            },
+            hasOtpPageContext = hasOtpPageContext,
+            hasVisiblePasswords = visiblePasswordCandidates.isNotEmpty()
+        )
+        val otpFieldIds: List<AutofillId> = otpIndices.map { candidates[it].autofillId }
+
+        // If this screen is an OTP verification step (no visible password fields, or user explicitly
+        // focused one of the OTP boxes), do not confuse OTP boxes with username/password login fields.
+        val focusedIsOtp = focusedCandidate != null && focusedCandidate.autofillId in otpFieldIds
+        if (otpFieldIds.isNotEmpty() && (visiblePasswordCandidates.isEmpty() || focusedIsOtp)) {
             return ParsedAutofillStructure(
                 usernameId = null,
                 passwordId = null,
@@ -308,29 +382,115 @@ object AutofillStructureParser {
         )
     }
 
-    private fun extractSplitOtpGroup(candidates: List<CandidateNode>): List<AutofillId> {
-        val runs = mutableListOf<List<CandidateNode>>()
-        var currentRun = mutableListOf<CandidateNode>()
+    /**
+     * Resolves target OTP field indices from parsed candidates, supporting:
+     * 1. Contiguous 4..8 single-char OTP boxes (including an adjacent leading/trailing explicit OTP anchor box)
+     * 2. Contiguous 4..8 explicit OTP fields
+     * 3. Anchored OTP expansion (1 explicit OTP box + 3..7 adjacent numeric/tel/single-char sibling boxes, e.g. Posteo.de)
+     * 4. Page-context-confirmed contiguous 4..8 numeric boxes (or 6-box split inputs) on 2FA screens without box hints
+     * 5. Single explicit OTP field fallback
+     */
+    internal fun resolveOtpFieldIndices(
+        candidates: List<OtpCandidateDescriptor>,
+        hasOtpPageContext: Boolean,
+        hasVisiblePasswords: Boolean
+    ): List<Int> {
+        val visibleIndexed = candidates.withIndex().filter { it.value.isVisible }
+        if (visibleIndexed.isEmpty()) return emptyList()
 
-        for (c in candidates) {
-            if (c.isSingleCharOtpBox) {
-                currentRun.add(c)
-            } else {
-                if (currentRun.size in 4..8) {
-                    runs.add(currentRun.toList())
+        val focusedEntry = visibleIndexed.firstOrNull { it.value.isFocused }
+
+        fun pickBestRun(runs: List<List<IndexedValue<OtpCandidateDescriptor>>>): List<Int> {
+            val focusedRun = runs.firstOrNull { run -> run.any { it.value.isFocused } }
+            val sixDigitRun = runs.firstOrNull { it.size == 6 }
+            return (focusedRun ?: sixDigitRun ?: runs.first()).map { it.index }
+        }
+
+        fun collectRuns(
+            predicate: (OtpCandidateDescriptor) -> Boolean,
+            acceptRun: (List<IndexedValue<OtpCandidateDescriptor>>) -> Boolean
+        ): List<List<IndexedValue<OtpCandidateDescriptor>>> {
+            val runs = mutableListOf<List<IndexedValue<OtpCandidateDescriptor>>>()
+            var currentRun = mutableListOf<IndexedValue<OtpCandidateDescriptor>>()
+            for (item in visibleIndexed) {
+                if (predicate(item.value)) {
+                    currentRun.add(item)
+                } else {
+                    if (currentRun.size in 4..8 && acceptRun(currentRun)) {
+                        runs.add(currentRun.toList())
+                    }
+                    currentRun = mutableListOf()
                 }
-                currentRun = mutableListOf()
+            }
+            if (currentRun.size in 4..8 && acceptRun(currentRun)) {
+                runs.add(currentRun.toList())
+            }
+            return runs
+        }
+
+        // Tier 1: Contiguous 4..8 single-char boxes (optionally anchored by an adjacent explicit isOtp box
+        // that omits maxlength="1" so clipboard paste works) or 4..8 explicit OTP fields.
+        if (focusedEntry == null || !focusedEntry.value.isPassword) {
+            val tier1Runs = collectRuns(
+                predicate = { !it.isPassword && (it.isSingleCharOtpBox || it.isOtp) },
+                acceptRun = { run ->
+                    val singleCharCount = run.count { it.value.isSingleCharOtpBox }
+                    val explicitOtpCount = run.count { it.value.isOtp }
+                    singleCharCount >= 3 || explicitOtpCount >= 4
+                }
+            )
+            if (tier1Runs.isNotEmpty()) {
+                return pickBestRun(tier1Runs)
             }
         }
-        if (currentRun.size in 4..8) {
-            runs.add(currentRun.toList())
+
+        // Tier 2: Anchored OTP expansion — e.g. Box 1 has autocomplete="one-time-code" or OTP hint,
+        // and Boxes 2..6 are plain <input type="number"> / inputmode="numeric" / single-char boxes.
+        if (!hasVisiblePasswords || focusedEntry?.value?.isOtp == true) {
+            val tier2Runs = collectRuns(
+                predicate = {
+                    !it.isPassword && !it.isUsername && !it.isNonLogin &&
+                        (it.isOtp || it.isSingleCharOtpBox || it.isNumericOrTel)
+                },
+                acceptRun = { run ->
+                    run.any { it.value.isOtp } || run.count { it.value.isSingleCharOtpBox } >= 3
+                }
+            )
+            if (tier2Runs.isNotEmpty()) {
+                return pickBestRun(tier2Runs)
+            }
         }
 
-        if (runs.isEmpty()) return emptyList()
-        // Prefer the run containing the focused box, or a 6-digit run (standard TOTP length)
-        val focusedRun = runs.firstOrNull { run -> run.any { it.isFocused } }
-        val sixDigitRun = runs.firstOrNull { it.size == 6 }
-        return (focusedRun ?: sixDigitRun ?: runs.first()).map { it.autofillId }
+        // Tier 3: Page-context-confirmed split OTP boxes — page visibly displays 2FA/TOTP text
+        // (e.g. "Zwei-Faktor-Authentifizierung", "Einmal-Passwort", "Two-Factor", "Verification code")
+        // and has a contiguous run of 4..8 numeric inputs (or 6 plain editable inputs) with no password fields.
+        if (!hasVisiblePasswords && hasOtpPageContext) {
+            val numericRuns = collectRuns(
+                predicate = { !it.isPassword && !it.isUsername && !it.isNonLogin && it.isNumericOrTel },
+                acceptRun = { true }
+            )
+            if (numericRuns.isNotEmpty()) {
+                return pickBestRun(numericRuns)
+            }
+
+            val genericSixBoxRuns = collectRuns(
+                predicate = { !it.isPassword && !it.isUsername && !it.isNonLogin && it.isEditableText },
+                acceptRun = { run -> run.size == 6 || run.any { it.value.isFocused } }
+            )
+            if (genericSixBoxRuns.isNotEmpty()) {
+                return pickBestRun(genericSixBoxRuns)
+            }
+        }
+
+        // Tier 4 & 5: Single explicit OTP field fallback
+        if (focusedEntry?.value?.isOtp == true) {
+            return listOf(focusedEntry.index)
+        }
+        if (!hasVisiblePasswords) {
+            val firstOtp = visibleIndexed.firstOrNull { it.value.isOtp }
+            if (firstOtp != null) return listOf(firstOtp.index)
+        }
+        return emptyList()
     }
 
     private fun extractNodeText(node: AssistStructure.ViewNode): String? {
@@ -339,16 +499,33 @@ object AutofillStructureParser {
         return node.text?.toString()?.takeIf { it.isNotEmpty() }
     }
 
+    private fun extractHtmlAttributes(node: AssistStructure.ViewNode): List<Pair<String, String>> {
+        val attrs = node.htmlInfo?.attributes ?: return emptyList()
+        val result = ArrayList<Pair<String, String>>(attrs.size)
+        for (attr in attrs) {
+            val key = attr?.first?.lowercase(Locale.ROOT)?.trim() ?: continue
+            val value = attr.second?.trim() ?: ""
+            result.add(key to value)
+        }
+        return result
+    }
+
     private const val MAX_TRAVERSAL_NODES = 4096
 
-    private fun traverseNode(root: AssistStructure.ViewNode, action: (AssistStructure.ViewNode) -> Unit) {
-        val stack = ArrayDeque<AssistStructure.ViewNode>()
-        stack.addLast(root)
+    private fun traverseNode(
+        root: AssistStructure.ViewNode,
+        action: (node: AssistStructure.ViewNode, isEffectivelyVisible: Boolean) -> Unit
+    ) {
+        val stack = ArrayDeque<Pair<AssistStructure.ViewNode, Boolean>>()
+        stack.addLast(root to false)
         var visited = 0
         while (stack.isNotEmpty() && visited < MAX_TRAVERSAL_NODES) {
-            val node = stack.removeLast()
+            val (node, ancestorHidden) = stack.removeLast()
             visited++
-            action(node)
+            val nodeHidden = ancestorHidden ||
+                node.visibility != View.VISIBLE ||
+                isHiddenHtmlElement(extractHtmlAttributes(node))
+            action(node, !nodeHidden)
             val count = try {
                 node.childCount
             } catch (_: Throwable) {
@@ -360,35 +537,165 @@ object AutofillStructureParser {
                 } catch (_: Throwable) {
                     null
                 } ?: continue
-                stack.addLast(child)
+                stack.addLast(child to nodeHidden)
             }
         }
     }
 
-    fun isEditableTextField(node: AssistStructure.ViewNode): Boolean {
+    internal fun isFillableHtmlInput(
+        tag: String?,
+        attributes: List<Pair<String, String>>
+    ): Boolean {
+        val cleanTag = tag?.lowercase(Locale.ROOT)?.trim() ?: ""
+        if (cleanTag != "input") return false
+
+        for ((rawKey, rawValue) in attributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawValue.lowercase(Locale.ROOT).trim()
+            if (key == "type" && value in NON_TEXT_HTML_INPUT_TYPES) return false
+            if ((key == "disabled" || key == "readonly" || key == "hidden") && value != "false") return false
+            if (key == "aria-hidden" && value == "true") return false
+        }
+        return true
+    }
+
+    internal fun isHiddenHtmlElement(attributes: List<Pair<String, String>>): Boolean {
+        for ((rawKey, rawValue) in attributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawValue.lowercase(Locale.ROOT).trim()
+            if (key == "type" && value == "hidden") return true
+            if (key == "hidden" && value != "false") return true
+            if (key == "aria-hidden" && value == "true") return true
+            if (key == "style") {
+                val compact = value.replace(" ", "")
+                if (compact.contains("display:none") || compact.contains("visibility:hidden")) {
+                    return true
+                }
+            }
+            if (key == "class") {
+                val tokens = value.split(Regex("\\s+"))
+                if (tokens.any { it in HIDDEN_CSS_CLASS_TOKENS }) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    fun isFillableTextNode(node: AssistStructure.ViewNode): Boolean {
+        val autofillType = node.autofillType
+        if (autofillType == View.AUTOFILL_TYPE_TOGGLE ||
+            autofillType == View.AUTOFILL_TYPE_LIST ||
+            autofillType == View.AUTOFILL_TYPE_DATE
+        ) {
+            return false
+        }
+
+        val htmlInfo = node.htmlInfo
+        if (htmlInfo != null) {
+            val tag = htmlInfo.tag?.lowercase(Locale.ROOT)?.trim() ?: ""
+            if (tag.isNotEmpty()) {
+                return isFillableHtmlInput(tag, extractHtmlAttributes(node))
+            }
+        }
+
+        if (!node.isEnabled) return false
+
         val className = node.className?.lowercase(Locale.ROOT) ?: ""
-        if (className.contains("edittext") || className.contains("textinputedittext")) {
+        val simpleName = className.substringAfterLast('.')
+        if (simpleName in NON_INPUT_VIEW_SIMPLE_NAMES) return false
+        if (simpleName.contains("checkbox") || simpleName.contains("radiobutton") ||
+            simpleName.contains("switch") || simpleName.contains("togglebutton") ||
+            (simpleName.endsWith("button") && !simpleName.contains("edittext"))
+        ) {
+            return false
+        }
+
+        if (className.contains("edittext") || className.contains("autocompletetextview")) {
+            return true
+        }
+        if (autofillType == View.AUTOFILL_TYPE_TEXT) {
+            return true
+        }
+        val inputTypeClass = node.inputType and InputType.TYPE_MASK_CLASS
+        if (inputTypeClass == InputType.TYPE_CLASS_TEXT ||
+            inputTypeClass == InputType.TYPE_CLASS_NUMBER ||
+            inputTypeClass == InputType.TYPE_CLASS_PHONE
+        ) {
+            return true
+        }
+        if (!node.autofillHints.isNullOrEmpty()) {
+            return true
+        }
+        return false
+    }
+
+    fun isEditableTextField(node: AssistStructure.ViewNode): Boolean {
+        if (!isFillableTextNode(node)) return false
+
+        val className = node.className?.lowercase(Locale.ROOT) ?: ""
+        if (className.contains("edittext") || className.contains("textinputedittext") || className.contains("autocompletetextview")) {
             return true
         }
 
         val inputTypeClass = node.inputType and InputType.TYPE_MASK_CLASS
-        if (inputTypeClass == InputType.TYPE_CLASS_TEXT || inputTypeClass == InputType.TYPE_CLASS_NUMBER) {
+        if (inputTypeClass == InputType.TYPE_CLASS_TEXT ||
+            inputTypeClass == InputType.TYPE_CLASS_NUMBER ||
+            inputTypeClass == InputType.TYPE_CLASS_PHONE
+        ) {
+            return true
+        }
+
+        if (node.autofillType == View.AUTOFILL_TYPE_TEXT) {
             return true
         }
 
         val htmlInfo = node.htmlInfo
         if (htmlInfo != null) {
-            val tag = htmlInfo.tag?.lowercase(Locale.ROOT) ?: ""
-            if (tag == "input") {
-                val typeAttr = htmlInfo.attributes
-                    ?.firstOrNull { it?.first?.equals("type", ignoreCase = true) == true }
-                    ?.second?.lowercase(Locale.ROOT) ?: "text"
-                if (typeAttr != "hidden" && typeAttr != "submit" && typeAttr != "button" && typeAttr != "checkbox" && typeAttr != "radio") {
-                    return true
-                }
-            }
+            return isFillableHtmlInput(htmlInfo.tag, extractHtmlAttributes(node))
         }
 
+        return false
+    }
+
+    internal fun isSingleCharOtpHtmlInput(attributes: List<Pair<String, String>>): Boolean {
+        for ((rawKey, rawValue) in attributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawValue.lowercase(Locale.ROOT).trim()
+            if (key == "maxlength" && value == "1") return true
+            if (key == "size" && value == "1") return true
+            if (key == "max" && value == "9") return true
+            if (key == "pattern" && (value == "[0-9]" || value == "[0-9]{1}" || value == "\\d" || value == "\\d{1}" || value == "[0-9a-z]" || value == "[0-9a-za-z]")) {
+                return true
+            }
+            if ((key == "aria-label" || key == "name" || key == "id" || key == "placeholder" || key == "class") && isSplitDigitLabel(value)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    internal fun isNumericOrTelHtmlInput(attributes: List<Pair<String, String>>): Boolean {
+        for ((rawKey, rawValue) in attributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawValue.lowercase(Locale.ROOT).trim()
+            if (key == "type" && (value == "number" || value == "tel")) return true
+            if (key == "inputmode" && (value == "numeric" || value == "decimal" || value == "tel")) return true
+            if (key == "pattern" && (value.contains("[0-9]") || value.contains("\\d"))) return true
+        }
+        return false
+    }
+
+    fun isNumericOrTelInput(node: AssistStructure.ViewNode): Boolean {
+        if (!isFillableTextNode(node)) return false
+        val inputTypeClass = node.inputType and InputType.TYPE_MASK_CLASS
+        if (inputTypeClass == InputType.TYPE_CLASS_NUMBER || inputTypeClass == InputType.TYPE_CLASS_PHONE) {
+            return true
+        }
+        val htmlInfo = node.htmlInfo
+        if (htmlInfo != null && htmlInfo.tag?.equals("input", ignoreCase = true) == true) {
+            return isNumericOrTelHtmlInput(extractHtmlAttributes(node))
+        }
         return false
     }
 
@@ -399,11 +706,7 @@ object AutofillStructureParser {
         }
         val htmlInfo = node.htmlInfo
         if (htmlInfo != null && htmlInfo.tag?.equals("input", ignoreCase = true) == true) {
-            val attrs = htmlInfo.attributes ?: emptyList()
-            val maxLen = attrs.firstOrNull { it?.first?.equals("maxlength", ignoreCase = true) == true }?.second?.trim()
-            if (maxLen == "1") return true
-            val ariaLabel = attrs.firstOrNull { it?.first?.equals("aria-label", ignoreCase = true) == true }?.second?.lowercase(Locale.ROOT) ?: ""
-            if (isSplitDigitLabel(ariaLabel)) return true
+            if (isSingleCharOtpHtmlInput(extractHtmlAttributes(node))) return true
         }
         val idEntry = node.idEntry?.lowercase(Locale.ROOT) ?: ""
         val hint = node.hint?.toString()?.lowercase(Locale.ROOT) ?: ""
@@ -413,13 +716,35 @@ object AutofillStructureParser {
     internal fun isSplitDigitLabel(value: String): Boolean {
         if (value.isBlank()) return false
         val clean = value.lowercase(Locale.ROOT)
-        return Regex("""(otp|totp|2fa|pin|code|digit|ziffer)[_\-\s]?[0-9]""").containsMatchIn(clean) ||
+        return Regex("""(otp|totp|2fa|pin|code|digit|ziffer|token)[_\-\s]?[0-9]""").containsMatchIn(clean) ||
             clean.contains("pin-box") ||
             clean.contains("otp-input") ||
+            clean.contains("otp-digit") ||
+            clean.contains("totp-digit") ||
+            clean.contains("code-digit") ||
+            clean.contains("pin-digit") ||
+            clean.contains("digit-input") ||
+            clean.contains("otp-box") ||
+            clean.contains("totp-box") ||
             clean.contains("digit-")
     }
 
+    internal fun isOtpPageContextText(text: String): Boolean {
+        if (text.isBlank()) return false
+        val clean = text.lowercase(Locale.ROOT)
+        val contextKeywords = listOf(
+            "zwei-faktor", "zweifaktor", "einmal-passwort", "einmalpasswort",
+            "einmalcode", "einmal-code", "two-factor", "two factor", "2-factor",
+            "2-step", "authenticator", "totp",
+            "one-time code", "one-time password", "one-time-password",
+            "verification code", "bestätigungscode", "sicherheitscode",
+            "prüfcode", "pruefcode", "verifizierungscode", "6-digit", "6-stellig"
+        )
+        return contextKeywords.any { clean.contains(it) }
+    }
+
     fun isOtpField(node: AssistStructure.ViewNode): Boolean {
+        if (!isFillableTextNode(node)) return false
         val htmlInfo = node.htmlInfo
         if (htmlInfo != null && htmlInfo.tag?.equals("input", ignoreCase = true) == true) {
             val attributes = htmlInfo.attributes ?: emptyList()
@@ -465,13 +790,15 @@ object AutofillStructureParser {
         val clean = value.lowercase(Locale.ROOT)
         val phraseKeywords = listOf(
             "one-time-code", "one_time_code", "onetimecode", "one time code",
+            "one-time-password", "one_time_password", "onetimepassword", "one-time password", "one time password",
             "verification_code", "verification-code", "verification code",
             "security_code", "security-code", "security code",
             "auth_code", "auth-code", "authenticator code", "authenticator",
             "confirmation code", "two-factor", "two factor", "2-step", "2 step",
             "6-digit", "six-digit", "6-stellig", "enter code", "code eingeben",
             "bestätigungscode", "sicherheitscode", "prüfcode", "pruefcode",
-            "verifizierungscode", "einmalcode", "einmal-code", "einmalpasswort"
+            "verifizierungscode", "einmalcode", "einmal-code", "einmalpasswort",
+            "einmal-passwort", "einmal passwort"
         )
         return phraseKeywords.any { clean.contains(it) }
     }
@@ -488,6 +815,7 @@ object AutofillStructureParser {
         if (key == "type" && value == "password") return true
         if (key == "autocomplete" && (value.contains("password") || value == "current-password" || value == "new-password")) return true
         if (key == "name" || key == "id" || key == "placeholder" || key == "aria-label") {
+            if (isOtpKeyword(value)) return false
             if (value.contains("password") || value.contains("passwd") || value == "pwd" ||
                 value.contains("passwort") || value.contains("passcode") ||
                 value.contains("contraseña") || value.contains("mot de passe") || value.contains("пароль")
@@ -499,6 +827,7 @@ object AutofillStructureParser {
     }
 
     fun isPasswordField(node: AssistStructure.ViewNode): Boolean {
+        if (!isFillableTextNode(node)) return false
         val htmlInfo = node.htmlInfo
         if (htmlInfo != null) {
             val tag = htmlInfo.tag?.lowercase(Locale.ROOT) ?: ""
@@ -526,6 +855,8 @@ object AutofillStructureParser {
         idEntry: String?,
         hintText: String?
     ): Boolean {
+        if (isOtpField(hints, idEntry, hintText)) return false
+
         if (hints != null) {
             for (hint in hints) {
                 if (hint.isNullOrBlank()) continue
@@ -683,6 +1014,7 @@ object AutofillStructureParser {
     }
 
     fun isUsernameField(node: AssistStructure.ViewNode): Boolean {
+        if (!isFillableTextNode(node)) return false
         val htmlInfo = node.htmlInfo
         if (htmlInfo != null) {
             val tag = htmlInfo.tag?.lowercase(Locale.ROOT) ?: ""

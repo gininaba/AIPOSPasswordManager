@@ -127,7 +127,11 @@ data class VaultAudit(
 )
 
 sealed class VaultImportResult {
-    data class Success(val count: Int) : VaultImportResult()
+    data class Success(
+        val count: Int,
+        val passkeyCount: Int = 0,
+        val skippedPasskeyCount: Int = 0
+    ) : VaultImportResult()
     data class EncryptedExport(val message: String) : VaultImportResult()
     data class Empty(val message: String) : VaultImportResult()
     data class Error(val message: String) : VaultImportResult()
@@ -915,11 +919,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     val contentResolver = getApplication<Application>().contentResolver
                     val fileName = resolveDisplayName(uri)
                     contentResolver.openInputStream(uri)?.use { stream ->
-                        VaultImportParser.parse(stream, fileName)
+                        VaultImportParser.parseBundle(stream, fileName)
                     } ?: Result.failure(IllegalStateException("Could not open the selected file."))
                 }
 
-                val importEntries = parseResult.getOrElse { throwable ->
+                val bundle = parseResult.getOrElse { throwable ->
                     when (throwable) {
                         is EncryptedVaultException -> {
                             onResult(
@@ -939,14 +943,17 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
 
-                if (importEntries.isEmpty()) {
+                if (bundle.isEmpty) {
                     onResult(
                         VaultImportResult.Empty(
-                            "No credentials could be imported. Please verify that the file is a valid CSV or unencrypted Bitwarden JSON export containing login entries."
+                            "No credentials or passkeys could be imported. Please verify that the file is a valid CSV or unencrypted Bitwarden JSON export."
                         )
                     )
                     return@launch
                 }
+
+                val importEntries = bundle.entries
+                val importPasskeys = bundle.passkeys
 
                 data class EncryptedImportEntry(
                     val title: String,
@@ -983,50 +990,98 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
 
-                db.withTransaction {
-                    val existingCategories = db.categoryDao().getCategoriesByTypeSync(CategoryType.PASSWORD.name)
-                    val categoryCache = existingCategories.associateBy { it.name.lowercase() }.toMutableMap()
-
-                    val passwordsToInsert = mutableListOf<PasswordEntry>()
-
-                    for (entry in encryptedEntries) {
-                        var categoryId: Int? = null
-                        val catName = entry.categoryName?.trim()
-                        if (!catName.isNullOrEmpty()) {
-                            val cachedCat = categoryCache[catName.lowercase()]
-                            if (cachedCat != null) {
-                                categoryId = cachedCat.id
-                            } else {
-                                val newCatId = db.categoryDao().insertCategory(
-                                    Category(name = catName, type = CategoryType.PASSWORD.name)
-                                ).toInt()
-                                val newCat = Category(id = newCatId, name = catName, type = CategoryType.PASSWORD.name)
-                                categoryCache[catName.lowercase()] = newCat
-                                categoryId = newCatId
-                            }
-                        }
-
-                        passwordsToInsert.add(
-                            PasswordEntry(
-                                title = entry.title,
-                                username = entry.username,
-                                encryptedPassword = entry.encPw,
-                                iv = entry.iv,
-                                url = entry.url,
-                                notes = entry.notes,
-                                categoryId = categoryId,
-                                isFavorite = entry.isFavorite,
-                                encryptedTotpSecret = entry.encTotp,
-                                totpIv = entry.totpIv
-                            )
+                val encryptedPasskeys = withContext(Dispatchers.Default) {
+                    importPasskeys.map { pk ->
+                        val (encKey, keyIv) = cryptoManager.encrypt(pk.pkcs8PrivateKeyBase64Url)
+                        PasskeyEntry(
+                            credentialId = pk.credentialId,
+                            rpId = pk.rpId,
+                            rpName = pk.rpName,
+                            userHandle = pk.userHandle,
+                            userName = pk.userName,
+                            userDisplayName = pk.userDisplayName,
+                            encryptedPrivateKey = encKey,
+                            privateKeyIv = keyIv,
+                            publicKeyCose = pk.publicKeyCose,
+                            signCount = pk.signCount,
+                            createdAt = pk.createdAt,
+                            lastUsedAt = pk.createdAt
                         )
                     }
+                }
 
-                    passwordDao.insertPasswords(passwordsToInsert)
+                var insertedPasskeysCount = 0
+                var skippedPasskeysCount = 0
+                db.withTransaction {
+                    if (encryptedEntries.isNotEmpty()) {
+                        val existingCategories = db.categoryDao().getCategoriesByTypeSync(CategoryType.PASSWORD.name)
+                        val categoryCache = existingCategories.associateBy { it.name.lowercase() }.toMutableMap()
+
+                        val passwordsToInsert = mutableListOf<PasswordEntry>()
+
+                        for (entry in encryptedEntries) {
+                            var categoryId: Int? = null
+                            val catName = entry.categoryName?.trim()
+                            if (!catName.isNullOrEmpty()) {
+                                val cachedCat = categoryCache[catName.lowercase()]
+                                if (cachedCat != null) {
+                                    categoryId = cachedCat.id
+                                } else {
+                                    val newCatId = db.categoryDao().insertCategory(
+                                        Category(name = catName, type = CategoryType.PASSWORD.name)
+                                    ).toInt()
+                                    val newCat = Category(id = newCatId, name = catName, type = CategoryType.PASSWORD.name)
+                                    categoryCache[catName.lowercase()] = newCat
+                                    categoryId = newCatId
+                                }
+                            }
+
+                            passwordsToInsert.add(
+                                PasswordEntry(
+                                    title = entry.title,
+                                    username = entry.username,
+                                    encryptedPassword = entry.encPw,
+                                    iv = entry.iv,
+                                    url = entry.url,
+                                    notes = entry.notes,
+                                    categoryId = categoryId,
+                                    isFavorite = entry.isFavorite,
+                                    encryptedTotpSecret = entry.encTotp,
+                                    totpIv = entry.totpIv
+                                )
+                            )
+                        }
+
+                        passwordDao.insertPasswords(passwordsToInsert)
+                    }
+
+                    if (encryptedPasskeys.isNotEmpty()) {
+                        val passkeyDao = db.passkeyDao()
+                        val existingIds = passkeyDao.getActivePasskeysList()
+                            .mapTo(HashSet()) { it.credentialId }
+                        val newPasskeys = mutableListOf<PasskeyEntry>()
+                        for (pk in encryptedPasskeys) {
+                            if (existingIds.add(pk.credentialId)) {
+                                newPasskeys.add(pk)
+                            } else {
+                                skippedPasskeysCount++
+                            }
+                        }
+                        if (newPasskeys.isNotEmpty()) {
+                            passkeyDao.insertPasskeys(newPasskeys)
+                            insertedPasskeysCount = newPasskeys.size
+                        }
+                    }
                 }
 
                 clearDecryptionCache()
-                onResult(VaultImportResult.Success(importEntries.size))
+                onResult(
+                    VaultImportResult.Success(
+                        count = importEntries.size,
+                        passkeyCount = insertedPasskeysCount,
+                        skippedPasskeyCount = skippedPasskeysCount
+                    )
+                )
             } catch (e: Exception) {
                 onResult(VaultImportResult.Error(e.message ?: "Failed to import vault file"))
             }

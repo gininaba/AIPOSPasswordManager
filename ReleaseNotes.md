@@ -1,5 +1,22 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-beta.7 (Beta Pre-Release — Local Key File Unlock, Bitwarden Passkey Import & Autofill Polish)
+
+> **Beta Testing Note:** This seventh beta build resolves community issues #21 (follow-up), #22, and #23—adding Local Key File Unlock, full Bitwarden JSON Passkey import, and fixing Amazon DE Step 2 & Posteo.de 6-box 2FA Autofill—while maintaining **zero `INTERNET` or `BLUETOOTH` permissions**.
+
+- **Local Key File Unlock (#23):**
+  - Unlock your AIPOS vault, Autofill sheets, and Passkey prompts by selecting a local key file via Android's Storage Access Framework—**zero keyboard typing** (immune to software keyloggers) and **zero extra permissions**.
+  - Configure under **Settings → Security → Local Key File Unlock** (Master Password gated): generate a fresh 512-bit `.key` file (`aipos-vault.key`) or enroll any existing local file (such as a KeePassDX `.keyx` file). Only the salted PBKDF2-HMAC-SHA256 hash of the file's SHA-256 digest is stored in `EncryptedSharedPreferences`, protected by the shared brute-force lockout; your Master Password and Emergency Recovery Key always remain available as fallback.
+- **Bitwarden JSON Passkey (`fido2Credentials`) Import (#22):**
+  - Unencrypted Bitwarden JSON exports now import FIDO2/WebAuthn ECDSA P-256 passkeys from `items[].login.fido2Credentials[]` alongside logins, TOTP secrets, folders, and secure notes.
+  - Handles Bitwarden's UUID (`guidToRawFormat`), `b64.`-prefixed, and raw Base64/Base64Url `credentialId` encodings, validates P-256 PKCS#8 private keys, extracts embedded COSE EC2 public keys, skips duplicates automatically on re-import, and keeps passkey-only Bitwarden items out of the Passwords list.
+- **Amazon DE Step 2 & Posteo.de 6-Box 2FA Autofill Fixes (#21):**
+  - Filtered non-text HTML elements (`<input type="checkbox">` such as Amazon's `"Passwort einblenden"`, `<input type="hidden">`, `<label>`, `<a>`, `<button>`), propagated hidden ancestor containers (`aok-hidden`, `display:none`, `0×0` bounds), and ensured Step 2 password-only chips reliably show **`Password • <Site>`** without falsely showing `"Suggest strong password"`.
+  - Stopped `AiposAutofillService.onDestroy()` from clearing `AutofillSessionCache` during Android's ~5-second idle service unbind between Step 1 (`/ap/signin`) and Step 2 (`/ax/claim`), moving the `ACTION_SCREEN_OFF` clear observer to a single process-wide `applicationContext` receiver so the 45-second same-domain grace window survives cleanly while still wiping immediately on screen-off, keyguard lock, or vault lock.
+  - Fixed 6-box split numeric TOTP autofill on sites like `posteo.de`: evaluated OTP keywords (including German `"Einmal-Passwort"` and `"One-time password"`) before password detection, expanded single-char & numeric HTML box detection (`type="number"`, `inputmode="numeric"`, `max="9"`, `size="1"`, `pattern="[0-9]"`), and added anchored + 2FA page-context split-box resolution so all 6 digits fill in one tap.
+
+---
+
 ## What's New in v1.7.0-beta.6 (Beta Pre-Release — Autofill 2-Step / Save Prompt Polish & Smooth Drag Reorder)
 
 > **Beta Testing Note:** This sixth beta build addresses follow-up community feedback on Issues #19 and #21—refining 2-step login autofill (including Amazon DE's visible password box), making Save Prompt suppression reliable for localized Android apps & homepages, and perfecting long-press drag-and-drop.

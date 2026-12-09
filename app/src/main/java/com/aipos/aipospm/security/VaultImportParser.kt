@@ -27,6 +27,10 @@ object VaultImportParser {
     }
 
     fun parse(inputStream: InputStream, fileName: String? = null): Result<List<PlaintextImportEntry>> {
+        return parseBundle(inputStream, fileName).map { it.entries }
+    }
+
+    fun parseBundle(inputStream: InputStream, fileName: String? = null): Result<VaultImportBundle> {
         val content = try {
             inputStream.stripBom().use { it.readText() }
         } catch (e: Exception) {
@@ -38,11 +42,11 @@ object VaultImportParser {
         }
 
         return when (detectFormat(content, fileName)) {
-            VaultImportFormat.BITWARDEN_JSON -> BitwardenJsonMapper.parse(content)
+            VaultImportFormat.BITWARDEN_JSON -> BitwardenJsonMapper.parseBundle(content)
             VaultImportFormat.CSV -> {
                 try {
                     val rows = CsvParser.parse(ByteArrayInputStream(content.toByteArray(Charsets.UTF_8)))
-                    Result.success(CsvImportMapper.map(rows))
+                    Result.success(VaultImportBundle(entries = CsvImportMapper.map(rows)))
                 } catch (e: Exception) {
                     Result.failure(IllegalArgumentException("Failed to parse CSV file: ${e.message}", e))
                 }

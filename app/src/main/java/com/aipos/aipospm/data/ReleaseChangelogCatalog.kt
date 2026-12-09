@@ -38,39 +38,34 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
-            versionName = "1.7.0-beta.6",
-            minVersionCode = 17,
-            headline = "Autofill Polish (Amazon DE, Save Prompt & 2FA) & Smooth Drag Reorder",
+            versionName = "1.7.0-beta.7",
+            minVersionCode = 18,
+            headline = "Local Key File Unlock, Bitwarden Passkey Import & Split-OTP / 2-Step Autofill Fixes",
             highlights = listOf(
                 ReleaseHighlight(
-                    title = "Smarter 2-Step Autofill & Save Prompt Suppression",
-                    description = "Detects visible type=\"text\" passwords (e.g. Amazon DE \"Passwort einblenden\"), labels Step 2 chips \"Password • <Site>\", fixes androidapp:// exact matching for localized apps, and stops redundant Save prompts on already-saved PINs & logins.",
+                    title = "Local Key File Unlock (Zero Keyboard Typing)",
+                    description = "Unlock your vault, Autofill, and Passkey sheets using a generated 512-bit .key file or any existing local file (e.g. KeePassDX .keyx) via Android's document picker—immune to keyloggers with zero extra permissions.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
+                ReleaseHighlight(
+                    title = "Bitwarden JSON Passkey (fido2Credentials) Import",
+                    description = "Unencrypted Bitwarden JSON exports now automatically import FIDO2/WebAuthn ECDSA P-256 passkeys alongside passwords, TOTP secrets, folders, and secure notes—with automatic duplicate skipping.",
+                    icon = ReleaseHighlightIcon.PASSKEY
+                ),
+                ReleaseHighlight(
+                    title = "Posteo 6-Box 2FA & Amazon DE Step-2 Autofill Fixes",
+                    description = "Fixed 6-box numeric split TOTP filling (e.g. Posteo \"Einmal-Passwort\"), kept the 45s 2-step grace cache intact across Android service unbinds, and filtered hidden inputs & \"Passwort einblenden\" checkboxes so Step 2 cleanly shows \"Password • <Site>\".",
                     icon = ReleaseHighlightIcon.AUTOFILL
                 ),
                 ReleaseHighlight(
-                    title = "Buttery-Smooth Long-Press Drag Reorder",
-                    description = "Eliminated the top-item scroll jump when dragging the first entry down and pinned dragged cards directly to finger level during edge auto-scrolling.",
-                    icon = ReleaseHighlightIcon.DRAG_ORDER
-                ),
-                ReleaseHighlight(
                     title = "Material 3 Overhaul & 2.8 MB R8 Build",
-                    description = "Full Material 3 / Material You redesign with System / Light / Dark + Dynamic Color settings, high-FPS large-vault scrolling, and R8 + ART Baseline Profiles (16 MB → 2.8 MB).",
+                    description = "Full Material 3 / Material You redesign with System / Light / Dark + Dynamic Color settings, high-FPS large-vault scrolling, smooth drag reorder, and R8 + ART Baseline Profiles.",
                     icon = ReleaseHighlightIcon.UPDATES
-                ),
-                ReleaseHighlight(
-                    title = "Credential & Lockout Security Hardening",
-                    description = "Persisted exponential brute-force lockout across app restarts, strict caller & WebAuthn rpId verification in CredentialManager, and tightened external-activity Auto-Lock.",
-                    icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(
                     title = "Settings Backup & First-Launch Restore",
                     description = "Bundle app preferences (including Theme & Dynamic Color) inside encrypted .bin backups (v8) and restore your full vault right from the first-launch Setup screen.",
                     icon = ReleaseHighlightIcon.IMPORT_BACKUP
-                ),
-                ReleaseHighlight(
-                    title = "100% Offline Android 14+ Passkeys",
-                    description = "Native ES256 WebAuthn Passkey & Password Credential Provider with in-app AAGUID copy for Microsoft Entra ID—zero network or Bluetooth permissions.",
-                    icon = ReleaseHighlightIcon.PASSKEY
                 )
             )
         ),

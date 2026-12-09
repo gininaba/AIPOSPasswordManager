@@ -2,10 +2,7 @@ package com.aipos.aipospm.autofill
 
 import android.app.KeyguardManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.os.Build
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
@@ -22,7 +19,6 @@ import android.service.autofill.SaveRequest
 import android.view.autofill.AutofillId
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
-import androidx.core.content.ContextCompat
 import com.aipos.aipospm.R
 import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.PasswordEntry
@@ -55,29 +51,10 @@ class AiposAutofillService : AutofillService() {
     private val database by lazy { AppDatabase.getInstance(this) }
     private val cryptoManager by lazy { CryptoManager.shared }
     private val vaultPrefs by lazy { VaultPreferencesManager.getInstance(this) }
-    private var screenOffRegistered = false
-
-    private val screenOffReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                AutofillSessionCache.clear()
-            }
-        }
-    }
 
     override fun onCreate() {
         super.onCreate()
-        try {
-            ContextCompat.registerReceiver(
-                this,
-                screenOffReceiver,
-                IntentFilter(Intent.ACTION_SCREEN_OFF),
-                ContextCompat.RECEIVER_NOT_EXPORTED
-            )
-            screenOffRegistered = true
-        } catch (_: Exception) {
-            screenOffRegistered = false
-        }
+        AutofillSessionCache.ensureScreenOffObserver(this)
     }
 
     override fun onFillRequest(
@@ -388,7 +365,12 @@ class AiposAutofillService : AutofillService() {
             addSuggestPasswordDataset()
         }
 
-        val isPasswordOnlyScreen = parsed.passwordId != null && parsed.usernameId == null
+        val isPasswordOnlyScreen = shouldLabelAsPasswordStep(
+            hasPasswordId = parsed.passwordId != null,
+            hasUsernameId = parsed.usernameId != null,
+            isPasswordFocused = parsed.focusedId != null && parsed.focusedId == parsed.passwordId,
+            usernameText = parsed.usernameText
+        )
 
         for ((idx, match) in matches.take(maxMatchChips).withIndex()) {
             val (primaryLabel, secondaryLabel) = formatCredentialChipLabels(
@@ -574,13 +556,10 @@ class AiposAutofillService : AutofillService() {
     }
 
     override fun onDestroy() {
-        if (screenOffRegistered) {
-            try {
-                unregisterReceiver(screenOffReceiver)
-            } catch (_: Exception) {}
-            screenOffRegistered = false
-        }
-        AutofillSessionCache.clear()
+        // Do NOT clear AutofillSessionCache here: Android's AutofillManagerService unbinds
+        // AutofillService after ~5s of binder idle between Step 1 and Step 2 of multi-step logins
+        // (e.g., amazon.de /ap/signin -> /ax/claim). Cache expiration is enforced by its 45s
+        // monotonic TTL, process-wide ACTION_SCREEN_OFF observer, keyguard lock checks, and vault lock.
         super.onDestroy()
         serviceScope.cancel()
     }
@@ -680,6 +659,21 @@ class AiposAutofillService : AutofillService() {
             }
 
             return !hasMatches || isNewPasswordFlow
+        }
+
+        /**
+         * Determines whether the inline credential chip should display "Password • <Site>"
+         * (true on Step-2 password-only pages, or when the user focused the password field
+         * while the username field is already filled).
+         */
+        internal fun shouldLabelAsPasswordStep(
+            hasPasswordId: Boolean,
+            hasUsernameId: Boolean,
+            isPasswordFocused: Boolean,
+            usernameText: String?
+        ): Boolean {
+            if (!hasPasswordId) return false
+            return !hasUsernameId || (isPasswordFocused && !usernameText.isNullOrBlank())
         }
 
         /**

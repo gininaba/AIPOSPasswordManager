@@ -11,6 +11,7 @@ import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.Signature
+import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.PKCS8EncodedKeySpec
@@ -255,6 +256,52 @@ object WebAuthnCrypto {
         val keyBytes = base64UrlDecode(pkcs8Base64Url)
         val spec = PKCS8EncodedKeySpec(keyBytes)
         return KeyFactory.getInstance("EC").generatePrivate(spec)
+    }
+
+    /**
+     * Validates and normalizes an external PKCS#8 ECDSA P-256 private key (e.g. from a Bitwarden
+     * JSON fido2Credentials `keyValue`) into canonical unpadded Base64Url plus its COSE EC2
+     * public key (when the optional uncompressed P-256 public key point is present in the DER).
+     * Returns null if the key cannot be decoded as a valid EC PKCS#8 private key.
+     */
+    fun normalizeImportedEcPrivateKey(rawBase64OrBase64Url: String): Pair<String, String>? {
+        val keyBytes = base64UrlDecode(rawBase64OrBase64Url)
+        if (keyBytes.isEmpty()) return null
+        val privateKey = try {
+            KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(keyBytes))
+        } catch (_: Exception) {
+            return null
+        }
+        // AIPOS signs WebAuthn assertions with ES256 (ECDSA P-256); reject P-384 / P-521 keys even if curve metadata is omitted
+        val fieldSizeBits = (privateKey as? ECPrivateKey)?.params?.curve?.field?.fieldSize
+        if (fieldSizeBits != null && fieldSizeBits != 256) {
+            return null
+        }
+        val encoded = privateKey.encoded ?: keyBytes
+        val canonicalPkcs8 = base64UrlEncode(encoded)
+        val cosePublicKey = extractCosePublicKeyFromPkcs8(encoded)
+        return canonicalPkcs8 to cosePublicKey
+    }
+
+    /**
+     * Extracts an uncompressed P-256 public key (0x04 || X(32) || Y(32)) from a PKCS#8
+     * ECPrivateKey DER structure's [1] BIT STRING field (0x03 0x42 0x00 0x04 ...),
+     * returning canonical Base64Url-encoded COSE_Key bytes or "" if not embedded.
+     */
+    internal fun extractCosePublicKeyFromPkcs8(pkcs8Der: ByteArray): String {
+        // ASN.1 BIT STRING tag (0x03), length 66 (0x42), 0 unused bits (0x00), uncompressed point (0x04)
+        for (i in 0..pkcs8Der.size - 68) {
+            if (pkcs8Der[i] == 0x03.toByte() &&
+                pkcs8Der[i + 1] == 0x42.toByte() &&
+                pkcs8Der[i + 2] == 0x00.toByte() &&
+                pkcs8Der[i + 3] == 0x04.toByte()
+            ) {
+                val x = pkcs8Der.copyOfRange(i + 4, i + 36)
+                val y = pkcs8Der.copyOfRange(i + 36, i + 68)
+                return base64UrlEncode(CborEncoder.encodeCoseEc2PublicKey(x, y))
+            }
+        }
+        return ""
     }
 
     internal fun signEs256(privateKey: PrivateKey, payload: ByteArray): ByteArray {

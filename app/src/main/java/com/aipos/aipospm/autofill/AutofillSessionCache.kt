@@ -1,6 +1,12 @@
 package com.aipos.aipospm.autofill
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
+import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Short-lived, volatile in-memory session cache for multi-step Autofill logins
@@ -23,6 +29,38 @@ object AutofillSessionCache {
 
     @Volatile
     private var current: SessionRecord? = null
+
+    private val screenOffObserverRegistered = AtomicBoolean(false)
+
+    /**
+     * Registers a single process-wide ACTION_SCREEN_OFF receiver on applicationContext
+     * so turning off the screen always wipes the grace cache immediately — even when
+     * Android unbinds and destroys AiposAutofillService after its ~5s binder idle timeout
+     * between Step 1 and Step 2 of a multi-step login.
+     */
+    fun ensureScreenOffObserver(context: Context) {
+        if (!screenOffObserverRegistered.compareAndSet(false, true)) return
+        val appContext = context.applicationContext ?: run {
+            screenOffObserverRegistered.set(false)
+            return
+        }
+        try {
+            ContextCompat.registerReceiver(
+                appContext,
+                object : BroadcastReceiver() {
+                    override fun onReceive(ctx: Context?, intent: Intent?) {
+                        if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                            clear()
+                        }
+                    }
+                },
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (_: Throwable) {
+            screenOffObserverRegistered.set(false)
+        }
+    }
 
     internal var clockMillis: () -> Long = {
         try {

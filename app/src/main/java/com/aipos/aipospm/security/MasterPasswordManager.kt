@@ -1,11 +1,15 @@
 package com.aipos.aipospm.security
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.Uri
 import android.os.SystemClock
 import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.crypto.SecretKeyFactory
@@ -28,6 +32,9 @@ class MasterPasswordManager(context: Context) {
         private const val KEY_RECOVERY_SALT = "recovery_salt"
         private const val KEY_RECOVERY_KEY_ENCRYPTED = "recovery_key_encrypted"
         private const val KEY_RECOVERY_KEY_IV = "recovery_key_iv"
+        private const val KEY_FILE_HASH = "key_file_hash"
+        private const val KEY_FILE_SALT = "key_file_salt"
+        private const val KEY_FILE_LABEL = "key_file_label"
         private const val KEY_FAILED_ATTEMPTS = "auth_failed_attempts"
         private const val KEY_LOCKOUT_UNTIL_ELAPSED_MS = "auth_lockout_until_elapsed_ms"
         private const val KEY_LOCKOUT_SAVED_ELAPSED_MS = "auth_lockout_saved_elapsed_ms"
@@ -231,6 +238,118 @@ class MasterPasswordManager(context: Context) {
         if (!verifyMasterPassword(oldPassword)) return false
         setMasterPassword(newPassword)
         return true
+    }
+
+    /**
+     * Check if local key file unlock is enabled.
+     */
+    fun isKeyFileEnabled(): Boolean {
+        return prefs.contains(KEY_FILE_HASH) && prefs.contains(KEY_FILE_SALT)
+    }
+
+    /**
+     * Returns the display filename hint of the configured key file, if available.
+     */
+    fun getKeyFileLabel(): String? {
+        return prefs.getString(KEY_FILE_LABEL, null)?.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * Enrolls or replaces the local key file by storing a salted PBKDF2-HMAC-SHA256 hash
+     * of the file's SHA-256 hex digest inside EncryptedSharedPreferences.
+     */
+    fun setKeyFile(fileDigestHex: String, label: String? = null) {
+        val salt = generateSalt()
+        val hash = hashPassword(fileDigestHex, salt)
+        val editor = prefs.edit()
+            .putString(KEY_FILE_HASH, hash)
+            .putString(KEY_FILE_SALT, Base64.encodeToString(salt, Base64.NO_WRAP))
+        if (!label.isNullOrBlank()) {
+            editor.putString(KEY_FILE_LABEL, label.trim())
+        } else {
+            editor.remove(KEY_FILE_LABEL)
+        }
+        editor.apply()
+    }
+
+    /**
+     * Disables local key file unlock and removes its stored hash and salt.
+     */
+    fun removeKeyFile() {
+        prefs.edit()
+            .remove(KEY_FILE_HASH)
+            .remove(KEY_FILE_SALT)
+            .remove(KEY_FILE_LABEL)
+            .apply()
+    }
+
+    sealed class KeyFileVerifyResult {
+        data object Success : KeyFileVerifyResult()
+        data class Error(val message: String) : KeyFileVerifyResult()
+    }
+
+    /**
+     * Canonical suspend helper that enforces lockout, streams and hashes the user-selected
+     * SAF key file on Dispatchers.IO, verifies its digest on Dispatchers.Default, and returns
+     * a typed result shared across AuthViewModel, AutofillAuthActivity, and PasskeyAuthActivity.
+     */
+    suspend fun verifyKeyFileUri(
+        contentResolver: ContentResolver,
+        uri: Uri
+    ): KeyFileVerifyResult {
+        val lockoutSec = getRemainingLockoutSeconds()
+        if (lockoutSec > 0L) {
+            return KeyFileVerifyResult.Error("Too many attempts. Try again in ${lockoutSec}s.")
+        }
+
+        val digestResult = withContext(Dispatchers.IO) {
+            try {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    KeyFileCrypto.hashStreamToHex(stream)
+                } ?: Result.failure(IllegalStateException("Could not open the selected key file."))
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException("Could not open the selected key file: ${e.message}", e))
+            }
+        }
+
+        val digestHex = digestResult.getOrElse { err ->
+            return KeyFileVerifyResult.Error(err.message ?: "Failed to read key file")
+        }
+
+        val matched = withContext(Dispatchers.Default) {
+            verifyKeyFileDigest(digestHex)
+        }
+        return if (matched) {
+            KeyFileVerifyResult.Success
+        } else {
+            val remaining = getRemainingLockoutSeconds()
+            val msg = if (remaining > 0L) {
+                "Too many attempts. Try again in ${remaining}s."
+            } else {
+                "Invalid key file"
+            }
+            KeyFileVerifyResult.Error(msg)
+        }
+    }
+
+    /**
+     * Verifies a key file's SHA-256 hex digest using constant-time comparison and
+     * the shared persisted brute-force lockout policy.
+     */
+    fun verifyKeyFileDigest(fileDigestHex: String): Boolean {
+        if (getRemainingLockoutSeconds() > 0L) return false
+        val storedHash = prefs.getString(KEY_FILE_HASH, null) ?: return false
+        val saltBase64 = prefs.getString(KEY_FILE_SALT, null) ?: return false
+        val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+
+        val inputHash = hashPassword(fileDigestHex, salt)
+        val matched = constantTimeEquals(storedHash, inputHash)
+        if (matched) {
+            resetFailedAttempts()
+        } else {
+            recordFailedAttempt()
+        }
+        return matched
     }
 
     /**

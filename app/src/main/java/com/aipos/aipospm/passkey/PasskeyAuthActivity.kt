@@ -5,7 +5,9 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -202,6 +204,28 @@ class PasskeyAuthActivity : FragmentActivity() {
         var masterPasswordVisible by remember { mutableStateOf(false) }
         var isVerifying by remember { mutableStateOf(false) }
         var errorMessage by remember { mutableStateOf<String?>(null) }
+        val isKeyFileEnabled = remember { masterPasswordManager.isKeyFileEnabled() }
+
+        val keyFileLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri == null || isVerifying) return@rememberLauncherForActivityResult
+            isVerifying = true
+            errorMessage = null
+            lifecycleScope.launch {
+                val verifyResult = masterPasswordManager.verifyKeyFileUri(contentResolver, uri)
+                isVerifying = false
+                when (verifyResult) {
+                    is MasterPasswordManager.KeyFileVerifyResult.Success -> {
+                        masterPasswordInput = ""
+                        onAuthenticated()
+                    }
+                    is MasterPasswordManager.KeyFileVerifyResult.Error -> {
+                        errorMessage = verifyResult.message
+                    }
+                }
+            }
+        }
 
         val promptTitle = when {
             isPasswordFlow && isCreateFlow -> "Save Password to AIPOS"
@@ -345,54 +369,73 @@ class PasskeyAuthActivity : FragmentActivity() {
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = onCancel, enabled = !isVerifying) {
-                            Text("Cancel")
+                        if (isKeyFileEnabled) {
+                            TextButton(
+                                onClick = { keyFileLauncher.launch(arrayOf("*/*")) },
+                                enabled = !isVerifying
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Key File")
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(1.dp))
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                if (isVerifying) return@Button
-                                val input = masterPasswordInput
-                                isVerifying = true
-                                errorMessage = null
-                                lifecycleScope.launch {
-                                    val lockoutSec = masterPasswordManager.getRemainingLockoutSeconds()
-                                    if (lockoutSec > 0L) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = onCancel, enabled = !isVerifying) {
+                                Text("Cancel")
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Button(
+                                onClick = {
+                                    if (isVerifying) return@Button
+                                    val input = masterPasswordInput
+                                    isVerifying = true
+                                    errorMessage = null
+                                    lifecycleScope.launch {
+                                        val lockoutSec = masterPasswordManager.getRemainingLockoutSeconds()
+                                        if (lockoutSec > 0L) {
+                                            isVerifying = false
+                                            errorMessage = "Too many attempts. Try again in ${lockoutSec}s."
+                                            return@launch
+                                        }
+                                        val valid = withContext(Dispatchers.Default) {
+                                            masterPasswordManager.verifyMasterPassword(input)
+                                        }
                                         isVerifying = false
-                                        errorMessage = "Too many attempts. Try again in ${lockoutSec}s."
-                                        return@launch
-                                    }
-                                    val valid = withContext(Dispatchers.Default) {
-                                        masterPasswordManager.verifyMasterPassword(input)
-                                    }
-                                    isVerifying = false
-                                    if (valid) {
-                                        masterPasswordInput = ""
-                                        onAuthenticated()
-                                    } else {
-                                        val remaining = masterPasswordManager.getRemainingLockoutSeconds()
-                                        errorMessage = if (remaining > 0L) {
-                                            "Too many attempts. Try again in ${remaining}s."
+                                        if (valid) {
+                                            masterPasswordInput = ""
+                                            onAuthenticated()
                                         } else {
-                                            "Incorrect master password"
+                                            val remaining = masterPasswordManager.getRemainingLockoutSeconds()
+                                            errorMessage = if (remaining > 0L) {
+                                                "Too many attempts. Try again in ${remaining}s."
+                                            } else {
+                                                "Incorrect master password"
+                                            }
                                         }
                                     }
-                                }
-                            },
-                            enabled = !isVerifying && masterPasswordInput.isNotBlank(),
-                            shape = RoundedCornerShape(24.dp)
-                        ) {
-                            Text(
-                                when {
-                                    isVerifying -> "Verifying..."
-                                    isPasswordFlow && isCreateFlow -> "Save Password"
-                                    isPasswordFlow -> "Sign In"
-                                    isCreateFlow -> "Create Passkey"
-                                    else -> "Sign In"
-                                }
-                            )
+                                },
+                                enabled = !isVerifying && masterPasswordInput.isNotBlank(),
+                                shape = RoundedCornerShape(24.dp)
+                            ) {
+                                Text(
+                                    when {
+                                        isVerifying -> "Verifying..."
+                                        isPasswordFlow && isCreateFlow -> "Save Password"
+                                        isPasswordFlow -> "Sign In"
+                                        isCreateFlow -> "Create Passkey"
+                                        else -> "Sign In"
+                                    }
+                                )
+                            }
                         }
                     }
                 }

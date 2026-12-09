@@ -69,6 +69,12 @@ class AutofillAndDragFixesTest {
         assertTrue(AutofillStructureParser.isOtpField(null, null, "6-stelliger Code"))
         assertTrue(AutofillStructureParser.isOtpField(null, null, "Authenticator"))
         assertTrue(AutofillStructureParser.isOtpField(null, null, "Code eingeben"))
+        // Regression (Posteo.de): "Einmal-Passwort" / "One-time password" must be OTP, never login password
+        assertTrue(AutofillStructureParser.isOtpField(null, null, "Einmal-Passwort"))
+        assertTrue(AutofillStructureParser.isOtpField(null, null, "One-time password"))
+        assertFalse(AutofillStructureParser.isPasswordField(null, android.text.InputType.TYPE_CLASS_TEXT, null, "Einmal-Passwort"))
+        assertFalse(AutofillStructureParser.isPasswordHtmlAttributeValue("placeholder", "einmal-passwort"))
+        assertFalse(AutofillStructureParser.isPasswordHtmlAttributeValue("aria-label", "one-time password"))
     }
 
     // -------------------------------------------------------------------------
@@ -188,6 +194,243 @@ class AutofillAndDragFixesTest {
             viewportEnd = 1200f
         )
         assertTrue("Expected negative upward scroll delta, got $nearTop", nearTop < 0f)
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Issue #21 follow-up: Amazon DE Step 2 checkbox/hidden DOM filtering & chip label
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun amazonDeStep2_rejectsShowPasswordCheckboxHiddenEmailAndLabels() {
+        // Show-password checkbox ("Passwort einblenden") must NEVER be treated as a password/confirm field
+        assertFalse(
+            AutofillStructureParser.isFillableHtmlInput(
+                tag = "input",
+                attributes = listOf(
+                    "type" to "checkbox",
+                    "id" to "auth-show-password-checkbox",
+                    "aria-label" to "Passwort einblenden"
+                )
+            )
+        )
+
+        // Hidden step-1 email input & readonly email input must NEVER count as visible username fields
+        assertFalse(
+            AutofillStructureParser.isFillableHtmlInput(
+                tag = "input",
+                attributes = listOf("type" to "hidden", "name" to "email", "value" to "koala@example.de")
+            )
+        )
+        assertFalse(
+            AutofillStructureParser.isFillableHtmlInput(
+                tag = "input",
+                attributes = listOf("type" to "email", "readonly" to "readonly", "value" to "koala@example.de")
+            )
+        )
+
+        // Non-input HTML elements (<label>, <a>, <button>) must NEVER be fillable fields
+        assertFalse(AutofillStructureParser.isFillableHtmlInput("label", listOf("for" to "ap_password")))
+        assertFalse(AutofillStructureParser.isFillableHtmlInput("a", listOf("id" to "auth-fpp-link-bottom")))
+        assertFalse(AutofillStructureParser.isFillableHtmlInput("button", listOf("id" to "signInSubmit")))
+
+        // Actual visible Amazon DE password box (type="text" when "Passwort einblenden" is checked) MUST pass
+        assertTrue(
+            AutofillStructureParser.isFillableHtmlInput(
+                tag = "input",
+                attributes = listOf("type" to "text", "id" to "ap_password", "placeholder" to "Amazon Passwort")
+            )
+        )
+
+        // Hidden ancestor containers (Amazon aok-hidden / display:none / aria-hidden)
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "a-section aok-hidden")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "display: none;")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("aria-hidden" to "true")))
+        // Must NOT false-positive on overflow-hidden
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "overflow-hidden a-box")))
+    }
+
+    @Test
+    fun shouldLabelAsPasswordStep_labelsStep2AndPrefilledPasswordFocus() {
+        // Pure Step 2 (password only, no username field) -> "Password • amazon.de"
+        assertTrue(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = true,
+                hasUsernameId = false,
+                isPasswordFocused = true,
+                usernameText = null
+            )
+        )
+        // Focused password box when username is already filled -> "Password • amazon.de"
+        assertTrue(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = true,
+                hasUsernameId = true,
+                isPasswordFocused = true,
+                usernameText = "koala@example.de"
+            )
+        )
+        // Normal 1-step empty login form -> "<email> • amazon.de"
+        assertFalse(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = true,
+                hasUsernameId = true,
+                isPasswordFocused = true,
+                usernameText = null
+            )
+        )
+        // Step 1 username-only screen -> "<email> • amazon.de"
+        assertFalse(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = false,
+                hasUsernameId = true,
+                isPasswordFocused = false,
+                usernameText = null
+            )
+        )
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Issue #21 follow-up: Posteo.de 6-box split TOTP detection
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun posteoSplitOtpBoxes_htmlAttributesAndPageContextAreRecognized() {
+        assertTrue(AutofillStructureParser.isOtpPageContextText("Zwei-Faktor-Authentifizierung."))
+        assertTrue(
+            AutofillStructureParser.isOtpPageContextText(
+                "Bitte geben Sie das aktuelle Einmal-Passwort ein, um die Anmeldung abzuschließen:"
+            )
+        )
+        assertFalse(AutofillStructureParser.isOtpPageContextText("Anmelden mit E-Mail und Passwort"))
+        assertFalse(AutofillStructureParser.isOtpPageContextText("Authentifizierung erforderlich"))
+
+        assertTrue(AutofillStructureParser.isNumericOrTelHtmlInput(listOf("type" to "number")))
+        assertTrue(AutofillStructureParser.isNumericOrTelHtmlInput(listOf("type" to "text", "inputmode" to "numeric")))
+        assertTrue(AutofillStructureParser.isSingleCharOtpHtmlInput(listOf("max" to "9")))
+        assertTrue(AutofillStructureParser.isSingleCharOtpHtmlInput(listOf("size" to "1")))
+        assertTrue(AutofillStructureParser.isSingleCharOtpHtmlInput(listOf("pattern" to "[0-9]")))
+        assertTrue(AutofillStructureParser.isSingleCharOtpHtmlInput(listOf("class" to "form-control totp-digit")))
+    }
+
+    @Test
+    fun resolveOtpFieldIndices_detectsAllSixPosteoSplitBoxesAcrossAllPatterns() {
+        fun box(
+            focused: Boolean = false,
+            visible: Boolean = true,
+            isOtp: Boolean = false,
+            isSingleChar: Boolean = false,
+            isNumeric: Boolean = false,
+            isPassword: Boolean = false,
+            isUsername: Boolean = false,
+            isNonLogin: Boolean = false
+        ) = AutofillStructureParser.OtpCandidateDescriptor(
+            isFocused = focused,
+            isVisible = visible,
+            isPassword = isPassword,
+            isUsername = isUsername,
+            isOtp = isOtp,
+            isSingleCharOtpBox = isSingleChar,
+            isNumericOrTel = isNumeric,
+            isEditableText = true,
+            isNonLogin = isNonLogin
+        )
+
+        // Pattern A: Box 1 has autocomplete="one-time-code" (no maxlength=1), Boxes 2..6 are plain numeric boxes
+        val anchoredNumericBoxes = listOf(
+            box(focused = true, isOtp = true, isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true)
+        )
+        assertEquals(
+            listOf(0, 1, 2, 3, 4, 5),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = anchoredNumericBoxes,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // Pattern B: Box 1 omits maxlength=1 for paste support (isOtp=true), Boxes 2..6 have maxlength=1
+        val pasteFriendlyBox1 = listOf(
+            box(focused = true, isOtp = true, isSingleChar = false),
+            box(isSingleChar = true),
+            box(isSingleChar = true),
+            box(isSingleChar = true),
+            box(isSingleChar = true),
+            box(isSingleChar = true)
+        )
+        assertEquals(
+            listOf(0, 1, 2, 3, 4, 5),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = pasteFriendlyBox1,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // Pattern C (Posteo worst case): Search bar + 6 bare <input type="number"> with ZERO box hints,
+        // confirmed by page text "Zwei-Faktor-Authentifizierung" / "Einmal-Passwort"
+        val bareNumericWithContext = listOf(
+            box(isNonLogin = true), // e.g. header search / URL bar
+            box(focused = true, isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true),
+            box(isNumeric = true)
+        )
+        assertEquals(
+            listOf(1, 2, 3, 4, 5, 6),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = bareNumericWithContext,
+                hasOtpPageContext = true,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // Negative 1: 6 plain text inputs on a normal non-OTP page must NOT false-positive
+        val normalSixFieldForm = List(6) { i -> box(focused = i == 0) }
+        assertEquals(
+            emptyList<Int>(),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = normalSixFieldForm,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // Negative 2: Single-box OTP input followed by unrelated non-numeric text fields must NOT expand
+        val singleOtpWithUnrelatedText = listOf(
+            box(focused = true, isOtp = true),
+            box(),
+            box(),
+            box()
+        )
+        assertEquals(
+            listOf(0),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = singleOtpWithUnrelatedText,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // Negative 3: Normal login screen with username + password
+        val normalLogin = listOf(
+            box(isUsername = true),
+            box(focused = true, isPassword = true)
+        )
+        assertEquals(
+            emptyList<Int>(),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = normalLogin,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = true
+            )
+        )
     }
 }
 

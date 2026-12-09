@@ -1,5 +1,6 @@
 package com.aipos.aipospm
 
+import com.aipos.aipospm.passkey.WebAuthnCrypto
 import com.aipos.aipospm.security.BitwardenJsonMapper
 import com.aipos.aipospm.security.CsvImportMapper
 import com.aipos.aipospm.security.CsvParser
@@ -252,6 +253,154 @@ class VaultImportTest {
         assertEquals(VaultImportFormat.BITWARDEN_JSON, VaultImportParser.detectFormat("  \n {\"items\":[]}", null))
         assertEquals(VaultImportFormat.CSV, VaultImportParser.detectFormat("name,password\na,b", null))
         assertEquals(VaultImportFormat.BITWARDEN_JSON, VaultImportParser.detectFormat("invalid", "export.json"))
+    }
+
+    // ── 6. Bitwarden JSON fido2Credentials Passkey Import (#22) ──────
+
+    @Test
+    fun testBitwardenJsonImportsFido2PasskeysAndSignsAssertions() {
+        val kp1 = WebAuthnCrypto.generatePasskeyKeyPair()
+        val kp2 = WebAuthnCrypto.generatePasskeyKeyPair()
+
+        // Test UUID credentialId -> 16 raw bytes -> Base64Url (Bitwarden guidToRawFormat)
+        val uuidCredId = "a2e10494-af23-400c-8146-23234e1830ed"
+        val expectedUuidBytes = byteArrayOf(
+            0xa2.toByte(), 0xe1.toByte(), 0x04, 0x94.toByte(),
+            0xaf.toByte(), 0x23, 0x40, 0x0c,
+            0x81.toByte(), 0x46, 0x23, 0x23,
+            0x4e, 0x18, 0x30, 0xed.toByte()
+        )
+        val expectedUuidB64Url = WebAuthnCrypto.base64UrlEncode(expectedUuidBytes)
+
+        // Test "b64." prefixed credentialId (standard Base64 with padding)
+        val b64PrefixedCredId = "b64.AQIDBAUGBwg="
+        val expectedB64CredId = WebAuthnCrypto.base64UrlEncode(byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8))
+
+        // Standard Base64 userHandle with + and / and padding
+        val rawUserHandleBytes = byteArrayOf(0xFB.toByte(), 0xFF.toByte(), 0x3E, 0x10)
+        val expectedUserHandleB64Url = WebAuthnCrypto.base64UrlEncode(rawUserHandleBytes)
+
+        val json = """
+            {
+              "encrypted": false,
+              "folders": [],
+              "items": [
+                {
+                  "id": "item-github",
+                  "type": 1,
+                  "name": "GitHub",
+                  "login": {
+                    "uris": [{ "uri": "https://github.com/login" }],
+                    "username": "noah",
+                    "password": "github-password-123",
+                    "fido2Credentials": [
+                      {
+                        "credentialId": "$uuidCredId",
+                        "keyType": "public-key",
+                        "keyAlgorithm": "ECDSA",
+                        "keyCurve": "P-256",
+                        "keyValue": "${kp1.pkcs8PrivateKeyBase64}",
+                        "rpId": "github.com",
+                        "userHandle": "+/8+EA==",
+                        "userName": "noah@example.com",
+                        "counter": "7",
+                        "rpName": "GitHub",
+                        "userDisplayName": "Noah Friedman",
+                        "discoverable": "true",
+                        "creationDate": "2025-08-04T03:04:34.418Z"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "id": "item-passkey-only",
+                  "type": 1,
+                  "name": "Passkeys.io",
+                  "login": {
+                    "uris": [{ "uri": "https://passkeys.io" }],
+                    "username": null,
+                    "password": null,
+                    "fido2Credentials": [
+                      {
+                        "credentialId": "$b64PrefixedCredId",
+                        "keyType": "public-key",
+                        "keyAlgorithm": "ECDSA",
+                        "keyCurve": "P-256",
+                        "keyValue": "${kp2.pkcs8PrivateKeyBase64}",
+                        "rpId": "passkeys.io",
+                        "userHandle": "$expectedUserHandleB64Url",
+                        "userName": "passkey-user",
+                        "counter": 0,
+                        "rpName": "Passkeys Demo",
+                        "userDisplayName": "Demo User",
+                        "discoverable": "true",
+                        "creationDate": "2025-09-01T12:00:00Z"
+                      },
+                      {
+                        "credentialId": "bad-rsa-cred",
+                        "keyType": "public-key",
+                        "keyAlgorithm": "RSASSA-PKCS1-v1_5",
+                        "keyCurve": "P-384",
+                        "keyValue": "not-a-valid-key",
+                        "rpId": "skip.example.com"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val result = VaultImportParser.parseBundle(
+            ByteArrayInputStream(json.toByteArray(Charsets.UTF_8)),
+            "bitwarden_export.json"
+        )
+        assertTrue(result.isSuccess)
+        val bundle = result.getOrThrow()
+
+        // GitHub has both password + passkey; Passkeys.io is passkey-only so it shouldn't clutter Passwords list
+        assertEquals(1, bundle.entries.size)
+        assertEquals("GitHub", bundle.entries[0].title)
+
+        // Both valid P-256 passkeys imported; invalid P-384/corrupt record skipped cleanly
+        assertEquals(2, bundle.passkeys.size)
+
+        val pk1 = bundle.passkeys[0]
+        assertEquals(expectedUuidB64Url, pk1.credentialId)
+        assertEquals("github.com", pk1.rpId)
+        assertEquals("GitHub", pk1.rpName)
+        assertEquals(expectedUserHandleB64Url, pk1.userHandle)
+        assertEquals("noah@example.com", pk1.userName)
+        assertEquals("Noah Friedman", pk1.userDisplayName)
+        assertEquals(7L, pk1.signCount)
+        assertTrue(pk1.createdAt > 1_700_000_000_000L)
+
+        val pk2 = bundle.passkeys[1]
+        assertEquals(expectedB64CredId, pk2.credentialId)
+        assertEquals("passkeys.io", pk2.rpId)
+        assertEquals("Passkeys Demo", pk2.rpName)
+        assertEquals("passkey-user", pk2.userName)
+        assertEquals(0L, pk2.signCount)
+
+        // Verify the imported private key can actually sign a valid WebAuthn assertion
+        val assertionJson = WebAuthnCrypto.createAssertionResponseJson(
+            credentialIdBase64Url = pk1.credentialId,
+            userHandleBase64Url = pk1.userHandle,
+            pkcs8PrivateKeyBase64 = pk1.pkcs8PrivateKeyBase64Url,
+            rpId = pk1.rpId,
+            signCount = pk1.signCount + 1,
+            challengeBase64Url = "Y2hhbGxlbmdl",
+            origin = "https://github.com"
+        )
+        assertTrue(assertionJson.contains("\"id\":\"$expectedUuidB64Url\""))
+        assertTrue(assertionJson.contains("\"signature\":"))
+
+        // P-384 EC key must be rejected even if keyCurve metadata is omitted in JSON
+        val p384Gen = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp384r1"))
+        }
+        val p384Pkcs8 = WebAuthnCrypto.base64UrlEncode(p384Gen.generateKeyPair().private.encoded)
+        assertNull(WebAuthnCrypto.normalizeImportedEcPrivateKey(p384Pkcs8))
     }
 }
 

@@ -1,5 +1,7 @@
 package com.aipos.aipospm.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
@@ -74,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aipos.aipospm.MainActivity
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import com.aipos.aipospm.ui.components.rememberReducedMotion
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
@@ -93,6 +97,14 @@ fun AuthScreen(
     // Track authentication success for exit animation
     var showSuccess by remember { mutableStateOf(false) }
     var showRecoveryDialog by remember { mutableStateOf(false) }
+
+    val keyFileUnlockLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            authViewModel.verifyKeyFile(uri)
+        }
+    }
 
     // Subtle pulse animation on the lock icon (automatically disabled when reduced motion is active)
     val reducedMotion = rememberReducedMotion()
@@ -207,7 +219,11 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Enter your master password to unlock",
+                text = if (uiState.isKeyFileEnabled) {
+                    "Enter your master password or select your key file to unlock"
+                } else {
+                    "Enter your master password to unlock"
+                },
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -281,6 +297,34 @@ fun AuthScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
+                    }
+
+                    if (uiState.isKeyFileEnabled) {
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        FilledTonalButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                MainActivity.setExpectingExternalActivity(true)
+                                keyFileUnlockLauncher.launch(arrayOf("*/*"))
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            enabled = !uiState.isLoading,
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Key,
+                                contentDescription = "Key File",
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Unlock with Key File",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
                     }
 
                     if (uiState.isBiometricEnabled) {
