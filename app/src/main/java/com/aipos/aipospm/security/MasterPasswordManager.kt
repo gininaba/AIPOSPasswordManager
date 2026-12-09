@@ -616,39 +616,38 @@ class MasterPasswordManager(context: Context) {
 
     /**
      * Verify the entered recovery key against the stored PBKDF2 hash.
-     * Supports keys entered with or without the 'AIPOS-' prefix for robust recovery.
+     * Supports keys entered with or without the 'AIPOS-' prefix for robust recovery,
+     * and transparently upgrades legacy 120k PBKDF2 hashes to 210k iterations on match.
      */
     fun verifyRecoveryKey(key: String): Boolean {
         if (getRemainingLockoutSeconds() > 0L) return false
         val storedHash = prefs.getString(KEY_RECOVERY_KEY_HASH, null) ?: return false
         val saltBase64 = prefs.getString(KEY_RECOVERY_SALT, null) ?: return false
         val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
-        val effectiveIterations = resolveEffectiveIterations(prefs.getInt(KEY_RECOVERY_ITERATIONS, 0))
-        
+        val storedIterations = prefs.getInt(KEY_RECOVERY_ITERATIONS, 0)
+        val effectiveIterations = resolveEffectiveIterations(storedIterations)
+
         val cleanKey = cleanRecoveryKey(key)
         if (cleanKey.isBlank()) return false
 
-        // 1. Direct hash check
-        val inputHash = hashPassword(cleanKey, salt, effectiveIterations)
-        if (constantTimeEquals(storedHash, inputHash)) {
-            resetFailedAttempts()
-            return true
+        val candidates = buildList {
+            add(cleanKey)
+            if (!cleanKey.startsWith("AIPOS")) add("AIPOS$cleanKey")
+            if (cleanKey.startsWith("AIPOS")) add(cleanKey.removePrefix("AIPOS"))
         }
 
-        // 2. If entered without "AIPOS" prefix, test with "AIPOS" prepended
-        if (!cleanKey.startsWith("AIPOS")) {
-            val hashWithPrefix = hashPassword("AIPOS$cleanKey", salt, effectiveIterations)
-            if (constantTimeEquals(storedHash, hashWithPrefix)) {
-                resetFailedAttempts()
-                return true
-            }
-        }
-
-        // 3. If entered with "AIPOS" prefix, test with "AIPOS" stripped
-        if (cleanKey.startsWith("AIPOS")) {
-            val stripped = cleanKey.removePrefix("AIPOS")
-            val hashStripped = hashPassword(stripped, salt, effectiveIterations)
-            if (constantTimeEquals(storedHash, hashStripped)) {
+        for (candidate in candidates) {
+            val inputHash = hashPassword(candidate, salt, effectiveIterations)
+            if (constantTimeEquals(storedHash, inputHash)) {
+                if (needsIterationUpgrade(storedIterations)) {
+                    val upgradedSalt = generateSalt()
+                    val upgradedHash = hashPassword(candidate, upgradedSalt, PBKDF2_ITERATIONS)
+                    prefs.edit()
+                        .putString(KEY_RECOVERY_KEY_HASH, upgradedHash)
+                        .putString(KEY_RECOVERY_SALT, Base64.encodeToString(upgradedSalt, Base64.NO_WRAP))
+                        .putInt(KEY_RECOVERY_ITERATIONS, PBKDF2_ITERATIONS)
+                        .apply()
+                }
                 resetFailedAttempts()
                 return true
             }

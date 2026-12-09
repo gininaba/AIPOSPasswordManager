@@ -1,10 +1,7 @@
 package com.aipos.aipospm.ui.screens
 
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import com.aipos.aipospm.MainActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,7 +78,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.KeyboardType
@@ -101,8 +97,6 @@ import com.aipos.aipospm.data.AppThemeMode
 import com.aipos.aipospm.data.ReleaseChangelogCatalog
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.ClipboardHelper
-import com.aipos.aipospm.security.KeyFileCrypto
-import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import com.aipos.aipospm.ui.components.SettingsGroupDivider
 import com.aipos.aipospm.ui.components.SettingsNavigationRow
@@ -242,79 +236,6 @@ fun SettingsScreen(
     var pendingCleanupSupportsDelete by remember { mutableStateOf(false) }
 
     var showKeyFileDialog by remember { mutableStateOf(false) }
-    var keyFileDialogVerified by remember { mutableStateOf(false) }
-    var keyFileVerifyPassword by remember { mutableStateOf("") }
-    var keyFileVerifyVisible by remember { mutableStateOf(false) }
-    var keyFileVerifyError by remember { mutableStateOf<String?>(null) }
-    var isKeyFileBusy by remember { mutableStateOf(false) }
-    var newlyGeneratedKeyText by remember { mutableStateOf<String?>(null) }
-    var newlyGeneratedKeyVisible by remember { mutableStateOf(false) }
-    var keyFileDiagnosticResult by remember {
-        mutableStateOf<MasterPasswordManager.KeyFileDiagnosticResult?>(null)
-    }
-
-    val generateKeyFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(KeyFileCrypto.CREATE_DOCUMENT_MIME_TYPE)
-    ) { uri ->
-        if (uri != null) {
-            isKeyFileBusy = true
-            keyFileDiagnosticResult = null
-            newlyGeneratedKeyText = null
-            newlyGeneratedKeyVisible = false
-            authViewModel.generateAndEnrollKeyFile(uri) { success, generatedKeyText, err ->
-                isKeyFileBusy = false
-                if (success) {
-                    newlyGeneratedKeyText = generatedKeyText
-                    newlyGeneratedKeyVisible = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Key file created and enabled for unlock")
-                    }
-                } else {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(err ?: "Failed to create key file")
-                    }
-                }
-            }
-        }
-    }
-
-    val selectExistingKeyFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            isKeyFileBusy = true
-            keyFileDiagnosticResult = null
-            newlyGeneratedKeyText = null
-            newlyGeneratedKeyVisible = false
-            authViewModel.enrollExistingKeyFile(uri) { success, err ->
-                isKeyFileBusy = false
-                if (success) {
-                    showKeyFileDialog = false
-                    keyFileDialogVerified = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("Local key file enabled for unlock")
-                    }
-                } else {
-                    scope.launch {
-                        snackbarHostState.showSnackbar(err ?: "Failed to enroll key file")
-                    }
-                }
-            }
-        }
-    }
-
-    val verifyKeyFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            isKeyFileBusy = true
-            keyFileDiagnosticResult = null
-            authViewModel.diagnoseKeyFile(uri) { diagnostic ->
-                isKeyFileBusy = false
-                keyFileDiagnosticResult = diagnostic
-            }
-        }
-    }
 
     val vaultImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -771,13 +692,6 @@ fun SettingsScreen(
                         badgeContainerColor = if (authState.isKeyFileEnabled) semantic.successContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                         badgeContentColor = if (authState.isKeyFileEnabled) semantic.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                         onClick = {
-                            keyFileDialogVerified = false
-                            keyFileVerifyPassword = ""
-                            keyFileVerifyVisible = false
-                            keyFileVerifyError = null
-                            newlyGeneratedKeyText = null
-                            newlyGeneratedKeyVisible = false
-                            keyFileDiagnosticResult = null
                             showKeyFileDialog = true
                         },
                         trailing = {
@@ -1521,379 +1435,31 @@ fun SettingsScreen(
     }
 
     if (showKeyFileDialog) {
-        val dismissKeyFileDialog = {
-            showKeyFileDialog = false
-            keyFileDialogVerified = false
-            keyFileVerifyPassword = ""
-            keyFileVerifyVisible = false
-            keyFileVerifyError = null
-            newlyGeneratedKeyText = null
-            newlyGeneratedKeyVisible = false
-            keyFileDiagnosticResult = null
-        }
-        AlertDialog(
-            onDismissRequest = {
-                if (!isKeyFileBusy) {
-                    dismissKeyFileDialog()
-                }
-            },
-            title = { Text("Local Key File Unlock") },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (!keyFileDialogVerified) {
-                        Text(
-                            text = "Enter your master password to configure or manage Local Key File Unlock.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        OutlinedTextField(
-                            value = keyFileVerifyPassword,
-                            onValueChange = {
-                                keyFileVerifyPassword = it
-                                keyFileVerifyError = null
-                            },
-                            label = { Text("Master Password") },
-                            singleLine = true,
-                            visualTransformation = if (keyFileVerifyVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { keyFileVerifyVisible = !keyFileVerifyVisible }) {
-                                    Icon(
-                                        imageVector = if (keyFileVerifyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = null
-                                    )
-                                }
-                            },
-                            isError = keyFileVerifyError != null,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        if (keyFileVerifyError != null) {
-                            Text(
-                                text = keyFileVerifyError!!,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Unlock AIPOS by selecting a local key file without typing on any keyboard. " +
-                                "Generated files contain 512-bit printable UTF-8 text saved as \"aipos\" (no extension), " +
-                                "or you can enroll any existing local file (such as a KeePassDX .keyx file). " +
-                                "Your Master Password and Emergency Recovery Key always remain available as fallback.",
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        if (authState.isKeyFileEnabled) {
-                            Text(
-                                text = "Current key file: ${authState.keyFileLabel ?: "Configured"}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                        newlyGeneratedKeyText?.let { generatedSecret ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                )
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "Key File Text Backup (Optional)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = if (newlyGeneratedKeyVisible) {
-                                            generatedSecret
-                                        } else {
-                                            "••••••••••••••••••••••••••••••••"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontFamily = FontFamily.Monospace
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "To recreate the file manually later, save this exact UTF-8 text with no BOM, no trailing newline, and no spaces. Clipboard is untouched unless you tap Copy.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End
-                                    ) {
-                                        TextButton(
-                                            onClick = { newlyGeneratedKeyVisible = !newlyGeneratedKeyVisible }
-                                        ) {
-                                            Text(if (newlyGeneratedKeyVisible) "Hide" else "Show")
-                                        }
-                                        TextButton(
-                                            onClick = {
-                                                ClipboardHelper.copyAndScheduleClear(
-                                                    context,
-                                                    "Key File Text",
-                                                    generatedSecret
-                                                )
-                                                scope.launch {
-                                                    snackbarHostState.showSnackbar("Key text copied (auto-clears in 30s)")
-                                                }
-                                            }
-                                        ) {
-                                            Text("Copy Key Text")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        keyFileDiagnosticResult?.let { diag ->
-                            val (containerColor, contentColor, diagTitle, diagBody) = when (diag) {
-                                is MasterPasswordManager.KeyFileDiagnosticResult.Valid -> {
-                                    val name = diag.label ?: "Selected file"
-                                    DiagnosticBannerStyle(
-                                        containerColor = semantic.successContainer,
-                                        contentColor = semantic.onSuccessContainer,
-                                        title = "Valid Key File",
-                                        body = "\"$name\" (${diag.byteCount} bytes) opens your vault."
-                                    )
-                                }
-                                is MasterPasswordManager.KeyFileDiagnosticResult.FormattingDrift -> {
-                                    val name = diag.label ?: "selected file"
-                                    val artifacts = listOfNotNull(
-                                        if (diag.hasUtf8Bom) "UTF-8 BOM" else null,
-                                        if (diag.hasTrailingNewline) "trailing newline" else null,
-                                        if (diag.hasEdgeWhitespace) "leading/trailing spaces" else null
-                                    ).joinToString(", ")
-                                    DiagnosticBannerStyle(
-                                        containerColor = semantic.warningContainer,
-                                        contentColor = semantic.onWarningContainer,
-                                        title = "Formatting Drift — Does Not Open Vault",
-                                        body = "The secret inside \"$name\" (${diag.byteCount} bytes) matches, " +
-                                            "but extra formatting was detected ($artifacts). " +
-                                            "Re-save as exact UTF-8 without BOM, trailing newline, or extra spaces."
-                                    )
-                                }
-                                is MasterPasswordManager.KeyFileDiagnosticResult.WrongFile -> {
-                                    val name = diag.label ?: "Selected file"
-                                    val artifactHint = if (diag.hasFormattingArtifacts) {
-                                        " Extra formatting (BOM, newline, or edge spaces) was also detected."
-                                    } else {
-                                        ""
-                                    }
-                                    DiagnosticBannerStyle(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                        title = "Wrong Key File",
-                                        body = "\"$name\" (${diag.byteCount} bytes) is readable, but does not open your vault.$artifactHint"
-                                    )
-                                }
-                                is MasterPasswordManager.KeyFileDiagnosticResult.DamagedOrInvalid -> {
-                                    val prefix = diag.label?.let { "\"$it\": " } ?: ""
-                                    DiagnosticBannerStyle(
-                                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                                        title = "Damaged or Unreadable File",
-                                        body = "$prefix${diag.reason}"
-                                    )
-                                }
-                            }
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = CardDefaults.cardColors(containerColor = containerColor)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = diagTitle,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = contentColor
-                                    )
-                                    Text(
-                                        text = diagBody,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = contentColor
-                                    )
-                                }
-                            }
-                        }
-                        if (authState.isKeyFileEnabled) {
-                            FilledTonalButton(
-                                onClick = {
-                                    MainActivity.setExpectingExternalActivity(true)
-                                    verifyKeyFileLauncher.launch(arrayOf("*/*"))
-                                },
-                                enabled = !isKeyFileBusy,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(if (isKeyFileBusy) "Checking..." else "Verify Key File")
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                MainActivity.setExpectingExternalActivity(true)
-                                generateKeyFileLauncher.launch(KeyFileCrypto.DEFAULT_KEY_FILE_NAME)
-                            },
-                            enabled = !isKeyFileBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                if (isKeyFileBusy) "Working..."
-                                else if (authState.isKeyFileEnabled) "Generate New Key File"
-                                else "Generate & Save Key File"
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                MainActivity.setExpectingExternalActivity(true)
-                                selectExistingKeyFileLauncher.launch(arrayOf("*/*"))
-                            },
-                            enabled = !isKeyFileBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("Choose Existing Local File")
-                        }
-                        if (authState.isKeyFileEnabled) {
-                            OutlinedButton(
-                                onClick = {
-                                    authViewModel.disableKeyFile()
-                                    dismissKeyFileDialog()
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar("Local Key File Unlock disabled")
-                                    }
-                                },
-                                enabled = !isKeyFileBusy,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.error
-                                )
-                            ) {
-                                Text("Disable Key File Unlock")
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                if (!keyFileDialogVerified) {
-                    TextButton(
-                        onClick = {
-                            if (isKeyFileBusy) return@TextButton
-                            isKeyFileBusy = true
-                            keyFileVerifyError = null
-                            authViewModel.verifyMasterPasswordForAction(keyFileVerifyPassword) { ok, err ->
-                                isKeyFileBusy = false
-                                if (ok) {
-                                    keyFileVerifyPassword = ""
-                                    keyFileDialogVerified = true
-                                } else {
-                                    keyFileVerifyError = err ?: "Incorrect master password"
-                                }
-                            }
-                        },
-                        enabled = !isKeyFileBusy && keyFileVerifyPassword.isNotBlank()
-                    ) {
-                        Text(if (isKeyFileBusy) "Verifying..." else "Continue")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = dismissKeyFileDialog,
-                    enabled = !isKeyFileBusy
-                ) {
-                    Text(if (keyFileDialogVerified) "Close" else "Cancel")
-                }
+        LocalKeyFileDialog(
+            authViewModel = authViewModel,
+            isKeyFileEnabled = authState.isKeyFileEnabled,
+            keyFileLabel = authState.keyFileLabel,
+            onDismiss = { showKeyFileDialog = false },
+            onCompletedWithMessage = { msg ->
+                showKeyFileDialog = false
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
     }
 
-    if (pendingCleanupImportUri != null) {
-        val cleanupUri = pendingCleanupImportUri!!
-        val displayName = pendingCleanupImportName ?: "the imported export file"
-        AlertDialog(
-            onDismissRequest = {
+    pendingCleanupImportUri?.let { cleanupUri ->
+        PostImportCleanupDialog(
+            cleanupUri = cleanupUri,
+            displayName = pendingCleanupImportName,
+            supportsDelete = pendingCleanupSupportsDelete,
+            onDismiss = {
                 pendingCleanupImportUri = null
                 pendingCleanupImportName = null
                 pendingCleanupSupportsDelete = false
             },
-            title = { Text("Delete Unencrypted Export File?") },
-            text = {
-                Text(
-                    text = if (pendingCleanupSupportsDelete) {
-                        "Your credentials are now safely encrypted inside AIPOS. Because \"$displayName\" contains unencrypted secrets on device storage, we recommend deleting it now."
-                    } else {
-                        "Your credentials are now safely encrypted inside AIPOS. Remember to delete \"$displayName\" from your device's Downloads or file manager so unencrypted secrets are not left behind."
-                    },
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                if (pendingCleanupSupportsDelete) {
-                    TextButton(
-                        onClick = {
-                            pendingCleanupImportUri = null
-                            pendingCleanupImportName = null
-                            pendingCleanupSupportsDelete = false
-                            scope.launch {
-                                val deleted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    try {
-                                        DocumentsContract.deleteDocument(context.contentResolver, cleanupUri)
-                                    } catch (_: Exception) {
-                                        false
-                                    }
-                                }
-                                snackbarHostState.showSnackbar(
-                                    if (deleted) {
-                                        "Deleted unencrypted import file"
-                                    } else {
-                                        "Could not delete automatically — please remove it in your file manager"
-                                    }
-                                )
-                            }
-                        }
-                    ) {
-                        Text("Delete Import File", color = MaterialTheme.colorScheme.error)
-                    }
-                } else {
-                    TextButton(
-                        onClick = {
-                            pendingCleanupImportUri = null
-                            pendingCleanupImportName = null
-                            pendingCleanupSupportsDelete = false
-                        }
-                    ) {
-                        Text("Got It")
-                    }
-                }
-            },
-            dismissButton = if (pendingCleanupSupportsDelete) {
-                {
-                    TextButton(
-                        onClick = {
-                            pendingCleanupImportUri = null
-                            pendingCleanupImportName = null
-                            pendingCleanupSupportsDelete = false
-                        }
-                    ) {
-                        Text("Keep File")
-                    }
-                }
-            } else null
+            onDeletionResult = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
         )
     }
 
@@ -1924,40 +1490,6 @@ fun SettingsScreen(
     }
 }
 
-private fun inspectImportedDocumentForDeletion(
-    context: Context,
-    uri: Uri
-): Pair<String?, Boolean> {
-    var displayName: String? = null
-    var supportsDelete = false
-    try {
-        val isDoc = DocumentsContract.isDocumentUri(context, uri)
-        val projection = if (isDoc) {
-            arrayOf(OpenableColumns.DISPLAY_NAME, DocumentsContract.Document.COLUMN_FLAGS)
-        } else {
-            arrayOf(OpenableColumns.DISPLAY_NAME)
-        }
-        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (nameIdx >= 0) {
-                    displayName = cursor.getString(nameIdx)
-                }
-                if (isDoc) {
-                    val flagsIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_FLAGS)
-                    if (flagsIdx >= 0) {
-                        val flags = cursor.getInt(flagsIdx)
-                        supportsDelete = (flags and DocumentsContract.Document.FLAG_SUPPORTS_DELETE) != 0
-                    }
-                }
-            }
-        }
-    } catch (_: Exception) {
-        supportsDelete = false
-    }
-    return displayName to supportsDelete
-}
-
 @Composable
 private fun InfoRow(label: String, value: String) {
     Row(
@@ -1978,10 +1510,3 @@ private fun InfoRow(label: String, value: String) {
         )
     }
 }
-
-private data class DiagnosticBannerStyle(
-    val containerColor: androidx.compose.ui.graphics.Color,
-    val contentColor: androidx.compose.ui.graphics.Color,
-    val title: String,
-    val body: String
-)

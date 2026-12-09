@@ -48,9 +48,6 @@ data class ParsedSaveContext(
 @RequiresApi(Build.VERSION_CODES.O)
 object AutofillStructureParser {
 
-    val TRUSTED_BROWSER_PACKAGES: Set<String>
-        get() = AutofillMatcher.TRUSTED_BROWSER_PACKAGES
-
     private val NON_TEXT_HTML_INPUT_TYPES = setOf(
         "hidden", "checkbox", "radio", "submit", "button", "reset",
         "image", "file", "range", "color", "date", "datetime-local",
@@ -104,7 +101,7 @@ object AutofillStructureParser {
         var foundWebDomain: String? = null
         var hasOtpPageContext = false
         val packageName = structure.activityComponent?.packageName
-        val allowWebDomain = packageName != null && packageName in TRUSTED_BROWSER_PACKAGES
+        val allowWebDomain = packageName != null && packageName in AutofillMatcher.TRUSTED_BROWSER_PACKAGES
         val rawCandidates = mutableListOf<CandidateNode>()
 
         for (i in 0 until structure.windowNodeCount) {
@@ -316,7 +313,7 @@ object AutofillStructureParser {
     fun resolveSessionWebDomain(fillContexts: List<FillContext>): String? {
         val currentPackage = fillContexts.lastOrNull()?.structure?.activityComponent?.packageName
             ?: return null
-        if (currentPackage !in TRUSTED_BROWSER_PACKAGES) return null
+        if (currentPackage !in AutofillMatcher.TRUSTED_BROWSER_PACKAGES) return null
 
         for (ctx in fillContexts.asReversed()) {
             val ctxPackage = ctx.structure.activityComponent?.packageName

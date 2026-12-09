@@ -82,9 +82,11 @@ class StableSecurityHardeningTest {
         val d1AfterRotate = audit("enc1:iv1", "S3cur3#UniquePass!")
         assertNotEquals(d1.hmacHex, d1AfterRotate.hmacHex)
 
-        // If clearAndRotateKey() runs concurrently during getOrCompute, stale digest must NOT poison cache
+        // If clearAndRotateKey() runs concurrently during getOrCompute, stale digest must NOT poison cache:
+        // a second entry with the same password must produce an identical post-rotation HMAC.
         cache.clearAndRotateKey()
-        cache.getOrCompute(
+        val preRotateHmac = audit("pre:iv", "RacePass#99").hmacHex
+        val racedDigest = cache.getOrCompute(
             cacheKey = "race:iv",
             decryptBytes = { "RacePass#99".toByteArray(Charsets.UTF_8) },
             isBreachedBytes = {
@@ -92,10 +94,12 @@ class StableSecurityHardeningTest {
                 false
             }
         )
-        // Because generation incremented inside isBreachedBytes before computeSessionHmacHexWithGeneration,
-        // cache still holds only fresh-generation entry or stays consistent with currentGeneration()
         val afterRace = audit("race:iv", "RacePass#99")
+        val freshPeer = audit("race-peer:iv", "RacePass#99")
         assertTrue(afterRace.isAuditable)
+        assertNotEquals(preRotateHmac, afterRace.hmacHex)
+        assertEquals(racedDigest.hmacHex, afterRace.hmacHex)
+        assertEquals(freshPeer.hmacHex, afterRace.hmacHex)
     }
 
     @Test

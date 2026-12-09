@@ -202,42 +202,20 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     val vaultAudit: StateFlow<VaultAudit> = passwordDao.getAllPasswords()
         .debounce(300L)
         .map { list ->
+            val appContext = getApplication<Application>()
             val compIds = mutableSetOf<Int>()
             val hmacMap = mutableMapOf<String, MutableList<Int>>()
             var auditableCount = 0
-            val appContext = getApplication<Application>()
-            val startGen = sessionAuditCache.currentGeneration()
-            var generationChanged = false
 
-            for (entry in list) {
-                if (entry.excludeFromAudit) continue
-                if (entry.encryptedPassword.isBlank() || entry.iv.isBlank()) continue
-                val cacheKey = "${entry.encryptedPassword}:${entry.iv}"
-                val digest = sessionAuditCache.getOrCompute(
-                    cacheKey = cacheKey,
-                    decryptBytes = { cryptoManager.decryptToBytes(entry.encryptedPassword, entry.iv) },
-                    isBreachedBytes = { bytes -> PasswordBreachChecker.isPasswordBytesBreached(appContext, bytes) }
-                )
-                if (sessionAuditCache.currentGeneration() != startGen) {
-                    generationChanged = true
-                    break
-                }
-                if (!digest.isAuditable) continue
-
-                auditableCount++
-                if (digest.isBreached) {
-                    compIds.add(entry.id)
-                }
-                if (digest.hmacHex.isNotEmpty()) {
-                    hmacMap.getOrPut(digest.hmacHex) { mutableListOf() }.add(entry.id)
-                }
-            }
-
-            // If key rotated mid-pass (e.g. app backgrounded), recompute cleanly under the current key
-            if (generationChanged) {
+            // Retry up to 3 times if clearAndRotateKey() runs concurrently mid-pass so hmacMap
+            // never mixes digests computed under different ephemeral HMAC keys.
+            for (attempt in 0 until 3) {
                 compIds.clear()
                 hmacMap.clear()
                 auditableCount = 0
+                val passGen = sessionAuditCache.currentGeneration()
+                var rotatedMidPass = false
+
                 for (entry in list) {
                     if (entry.excludeFromAudit) continue
                     if (entry.encryptedPassword.isBlank() || entry.iv.isBlank()) continue
@@ -247,12 +225,23 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         decryptBytes = { cryptoManager.decryptToBytes(entry.encryptedPassword, entry.iv) },
                         isBreachedBytes = { bytes -> PasswordBreachChecker.isPasswordBytesBreached(appContext, bytes) }
                     )
+                    if (sessionAuditCache.currentGeneration() != passGen) {
+                        rotatedMidPass = true
+                        break
+                    }
                     if (!digest.isAuditable) continue
+
                     auditableCount++
-                    if (digest.isBreached) compIds.add(entry.id)
+                    if (digest.isBreached) {
+                        compIds.add(entry.id)
+                    }
                     if (digest.hmacHex.isNotEmpty()) {
                         hmacMap.getOrPut(digest.hmacHex) { mutableListOf() }.add(entry.id)
                     }
+                }
+
+                if (!rotatedMidPass && sessionAuditCache.currentGeneration() == passGen) {
+                    break
                 }
             }
 
@@ -700,7 +689,12 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     val encryptedBackup = backupManager.encryptBackup(payloadJson, password)
 
                     val contentResolver = getApplication<Application>().contentResolver
-                    contentResolver.openOutputStream(uri)?.use { outputStream ->
+                    val outStream = try {
+                        contentResolver.openOutputStream(uri, "wt")
+                    } catch (_: Exception) {
+                        contentResolver.openOutputStream(uri)
+                    }
+                    outStream?.use { outputStream ->
                         OutputStreamWriter(outputStream, Charsets.UTF_8).use { writer ->
                             writer.write(encryptedBackup)
                             writer.flush()

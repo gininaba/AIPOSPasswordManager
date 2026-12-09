@@ -273,10 +273,14 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 val keyChars = KeyFileCrypto.generatePrintableKeyText()
                 val keyBytes = KeyFileCrypto.asciiCharsToUtf8Bytes(keyChars)
                 try {
-                    val outputStream = getApplication<Application>().contentResolver.openOutputStream(uri)
-                        ?: return@withContext Result.failure<Triple<String, String?, String>>(
-                            IllegalStateException("Could not write to the selected location.")
-                        )
+                    val contentResolver = getApplication<Application>().contentResolver
+                    val outputStream = try {
+                        contentResolver.openOutputStream(uri, "wt")
+                    } catch (_: Exception) {
+                        contentResolver.openOutputStream(uri)
+                    } ?: return@withContext Result.failure<Triple<String, String?, String>>(
+                        IllegalStateException("Could not write to the selected location.")
+                    )
                     outputStream.use { out ->
                         out.write(keyBytes)
                         out.flush()
