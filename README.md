@@ -62,8 +62,9 @@
 
 ## Features
 
-* **Material 3 Overhaul, Local Key File Unlock, Google-Style Autofill & Offline Passkeys (v1.7.0-beta.7)**:
-  * **Local Key File Unlock (Zero Keyboard Typing)**: Unlock your vault, Autofill sheets, and Passkey prompts by selecting a generated 512-bit `.key` file or any existing local file (e.g., KeePassDX `.keyx`) via Android's document picker—immune to software keyloggers with zero extra permissions, while keeping your Master Password and Emergency Recovery Key as fallback.
+* **Material 3 Overhaul, Security Hardening, Local Key File Unlock, Google-Style Autofill & Offline Passkeys (v1.7.0-beta.8)**:
+  * **Encrypted Notes at Rest & Hardened Vault Security**: Password and API Key notes are encrypted individually with AES-256-GCM (Room schema v8, automatic migration from legacy plaintext notes, neutral `"Encrypted note"` list previews), paired with **overlay/tapjacking protection** (`HIDE_OVERLAY_WINDOWS` on Android 12+ & `filterTouchesWhenObscured`), a **zero-plaintext ephemeral HMAC audit cache**, **210,000-iteration PBKDF2** auth hashing (transparently upgrading legacy 120k verifiers), and **post-import plaintext cleanup prompts**.
+  * **Local Key File Unlock (Zero Keyboard Typing)**: Unlock your vault, Autofill sheets, and Passkey prompts by selecting a generated 512-bit printable UTF-8 extensionless `aipos` file (86 URL-safe Base64 chars, no BOM/newline, optional reveal/copy backup card) or any existing local file (e.g., KeePassDX `.keyx`) via Android's document picker—with a non-lockout **Verify Key File** diagnostic tool in Settings and Master Password / Emergency Recovery Key fallback.
   * **Material 3 & Material You UI Overhaul**: Full Material 3 tonal surface hierarchy across every screen, Appearance controls in Settings (**System / Light / Dark** segmented toggle + **Dynamic Color** wallpaper accents on Android 12+), grouped Settings sections, WCAG-AA semantic & category badges, adaptive tablet/foldable centered layouts, and system reduced-motion support.
   * **High-FPS Large Vault Scrolling & 2.8 MB R8 Build**: Single-pass `LazyColumn` card rendering, lazy icon registry loading, and R8 optimization + resource shrinking + ART Baseline Profiles (shrinking the release APK from ~16 MB to **2.8 MB** while keeping readable FOSS stack traces and full backup schema compatibility).
   * **Google Password Manager-Style Autofill, 2-Step Logins & 6-Box 2FA**: Android 11+ keyboard inline suggestion chips (`Gboard`, `Samsung Keyboard`, `SwiftKey`, `HeliBoard`, etc.) with 1-tap biometric/key-file fill, a 45-second domain-scoped session grace cache for seamless 2-step logins (e.g., `amazon.de` with clear **`Password • <Site>`** Step 2 chips), direct single & 6-box split numeric 2FA/TOTP autofill (e.g., `ebay.de`, `posteo.de`) plus 60-second TOTP clipboard auto-clear with window rollover, smart save-prompt suppression (toggleable in Settings), Material 3 bottom-sheet vault picker, inline **Suggest strong password**, and **WebLibre** (`eu.weblibre.gecko`) support.
@@ -132,7 +133,7 @@
   * **Tactile Spring Animations**: Custom bounce scale modifiers on interactive cards, buttons, and floating action buttons.
 * **Hardened Security**:
   * **AES-256-GCM** encryption with 128-bit authentication tags and hardware-backed keys in the **Android Keystore**.
-  * **PBKDF2 with HmacSHA256** (120,000 iterations) for master password hashing.
+  * **PBKDF2 with HmacSHA256** (210,000 iterations) for master password, key file, and recovery key hashing (transparently upgrades legacy 120k verifiers on unlock).
   * **EncryptedSharedPreferences** for secure storage of cryptographic salts and app preferences.
   * Native **Biometric Prompt** support (`BIOMETRIC_STRONG` for fingerprint and 3D face unlock).
   * **Emergency Recovery Key**: 16-character alphanumeric key (`AIPOS-XXXX-XXXX-XXXX-XXXX`) for emergency vault reset if the master password is lost.
@@ -350,15 +351,16 @@ With an active emulator or connected USB device:
 
 | Specification | Technology / Standard | Details |
 |---|---|---|
-| **Encryption at Rest** | AES-256-GCM | 256-bit key in Android Keystore, 12-byte random IV per entry, 128-bit auth tag |
+| **Encryption at Rest** | AES-256-GCM | 256-bit key in Android Keystore, 12-byte random IV per entry, 128-bit auth tag (passwords, API keys, TOTP secrets, passkey private keys, and notes) |
 | **Key Management** | Android Keystore | Hardware-backed cryptographic keys (TEE / StrongBox when available) |
-| **Master Authentication** | PBKDF2WithHmacSHA256 | 120,000 iterations + 32-byte cryptographically secure random salt, constant-time comparison |
+| **Master Authentication** | PBKDF2WithHmacSHA256 | 210,000 iterations + 32-byte cryptographically secure random salt, constant-time comparison (auto-upgrades legacy 120k verifiers) |
 | **Brute-Force Protection** | Persisted Exponential Backoff | Persisted in `EncryptedSharedPreferences` across app restarts & reboots (5s–80s cap) |
+| **Audit Memory Hygiene** | Ephemeral HMAC-SHA256 Cache | Zero-plaintext audit cache under a random 256-bit session key (wiped & rotated on `onStop()` / lock); byte-level breach checking |
 | **Backup Encryption** | PBKDF2 + AES-256-GCM | 210,000 iterations for backup key derivation using user password (backward-compatible with 100,000-iteration backups) |
 | **Passkey Cryptography** | WebAuthn / FIDO2 (ES256) | ECDSA P-256 (`secp256r1`) keypairs encrypted at rest; AAGUID `6169706f-732d-706d-4a10-8f3c52e79b01`; strict caller & `rpId` checks |
 | **Secure Preferences** | EncryptedSharedPreferences | Keys encrypted using AES256_SIV, values using AES256_GCM |
 | **Biometric Security** | AndroidX Biometric API | Enforces `BIOMETRIC_STRONG` (hardware fingerprint or 3D face unlock) |
-| **Screen Privacy** | WindowManager `FLAG_SECURE` | Blocks OS screenshots, screen recording, and Recent Apps task previews |
+| **Screen & Overlay Privacy** | `FLAG_SECURE` + `HIDE_OVERLAY_WINDOWS` | Blocks OS screenshots/recordings, hides non-system overlays on Android 12+, and drops obscured touches (`filterTouchesWhenObscured`) |
 | **Keyboard Privacy** | `IME_FLAG_NO_PERSONALIZED_LEARNING` | Requests incognito mode across all inputs so keyboards never learn or suggest vault secrets |
 | **Autofill Protection** | Authenticated Fill Intents | Decrypted credentials require biometric/master password authentication with 45s domain-scoped 2-step grace cache |
 | **Clipboard Security** | Sensitive Auto-Clearing Clipboard | `EXTRA_IS_SENSITIVE` on Android 13+; 30s auto-clear for secrets & 60s auto-clear for 2FA TOTP codes |

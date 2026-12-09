@@ -173,13 +173,15 @@ Fill usernames and passwords into any mobile application or browser with zero ma
 
 - **Local Key File Unlock (Zero Keyboard Typing)**:
   - Go to **Settings > Security > Local Key File Unlock** and confirm your Master Password.
-  - Choose **Generate & Save Key File (.key)** to create a fresh 512-bit random `aipos-vault.key` file, or **Choose Existing Local File** to enroll any local file (such as an existing KeePassDX `.keyx` file).
+  - Choose **Generate & Save Key File** to create a fresh 512-bit printable UTF-8 key file saved as extensionless `aipos` (86 URL-safe Base64 characters, no BOM or trailing newline—with an optional masked reveal/copy backup card so you can recreate the file byte-for-byte if lost), or **Choose Existing Local File** to enroll any local file (such as an existing KeePassDX `.keyx` file).
+  - Use **Verify Key File** inside that dialog anytime to test a backed-up or regenerated file without locking the vault or risking lockout—AIPOS clearly distinguishes a valid key file, formatting drift (such as a stray UTF-8 BOM, trailing newline, or spaces), a wrong file, and an empty/unreadable file.
   - Once enabled, tap **Unlock with Key File** on the lock screen (or **Key File** on Autofill / Passkey unlock sheets) to unlock without typing on a keyboard. Your Master Password and Emergency Recovery Key always remain available as fallback.
 - **Encrypted Backup Export & Restore**:
   - Export your vault data and app preferences to an encrypted backup file (`aipospm_backup.bin`) using a dedicated backup password with confirmation validation.
   - Transfer the encrypted backup file to a new device and import it safely from **Settings > Backup & Restore** or directly from the first-launch **Setup** screen.
 - **Third-Party JSON & CSV Vault Imports**:
   - Open **Settings > Backup & Restore > Import CSV or JSON Vault**.
-  - **Bitwarden JSON (Unencrypted `.json`)**: Imports logins, FIDO2/WebAuthn passkeys (`fido2Credentials`), TOTP secrets, folders, favorites, and secure notes—with automatic duplicate skipping for passkeys.
+  - **Bitwarden JSON (Unencrypted `.json`)**: Imports logins, FIDO2/WebAuthn passkeys (`fido2Credentials`), TOTP secrets, folders, favorites, and encrypted secure notes—with automatic duplicate skipping for passkeys.
   - **CSV Exports**: Imports UTF-8 BOM-safe localized CSV exports from Bitwarden, KeePass, and 1Password (100% offline).
+  - **Post-Import Cleanup Prompt**: Immediately after importing an unencrypted CSV or JSON export, AIPOS offers 1-tap deletion of the source file (when supported by the storage provider) or reminds you to remove it manually.
 
