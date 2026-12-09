@@ -104,4 +104,28 @@ class CryptoManager {
             decryptedBytes.fill(0)
         }
     }
+
+    /**
+     * Encrypts an optional string field (such as notes), returning empty strings when empty
+     * so empty fields incur zero Keystore overhead.
+     */
+    fun encryptOptional(plainText: String): Pair<String, String> {
+        if (plainText.isEmpty()) return "" to ""
+        return encrypt(plainText)
+    }
+
+    /**
+     * Decrypts an optional encrypted field, falling back to [legacyPlaintext] only when
+     * no encrypted payload is present (for backward compatibility).
+     */
+    fun decryptOptional(
+        encryptedBase64: String,
+        ivBase64: String,
+        legacyPlaintext: String = ""
+    ): String {
+        if (encryptedBase64.isNotBlank() && ivBase64.isNotBlank()) {
+            return decrypt(encryptedBase64, ivBase64)
+        }
+        return legacyPlaintext
+    }
 }

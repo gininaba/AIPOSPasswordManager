@@ -642,9 +642,9 @@ private fun ApiKeyCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (entry.notes.isNotEmpty()) {
+                    if (entry.hasNotes) {
                         Text(
-                            text = entry.notes,
+                            text = "Encrypted note",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

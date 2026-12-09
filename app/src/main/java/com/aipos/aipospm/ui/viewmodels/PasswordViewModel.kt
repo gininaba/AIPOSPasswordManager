@@ -143,6 +143,7 @@ data class PasswordUiState(
     val selectedPassword: PasswordEntry? = null,
     val decryptedPassword: String = "",
     val decryptedTotpSecret: String = "",
+    val decryptedNotes: String = "",
     val isLoading: Boolean = false,
     val error: String? = null,
     val saveSuccess: Boolean = false
@@ -451,12 +452,28 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             try {
-                val (encrypted, iv, encryptedTotp) = withContext(Dispatchers.Default) {
+                data class EncryptedSaveFields(
+                    val encPw: String,
+                    val pwIv: String,
+                    val encTotp: String?,
+                    val totpIv: String?,
+                    val encNotes: String,
+                    val notesIv: String
+                )
+                val encryptedFields = withContext(Dispatchers.Default) {
                     val (enc, pwIv) = cryptoManager.encrypt(password)
                     val totpPair: Pair<String, String>? = if (!totpSecret.isNullOrBlank()) {
                         cryptoManager.encrypt(totpSecret)
                     } else null
-                    Triple(enc, pwIv, totpPair)
+                    val (encNotes, notesIv) = cryptoManager.encryptOptional(notes)
+                    EncryptedSaveFields(
+                        encPw = enc,
+                        pwIv = pwIv,
+                        encTotp = totpPair?.first,
+                        totpIv = totpPair?.second,
+                        encNotes = encNotes,
+                        notesIv = notesIv
+                    )
                 }
 
                 val existing = if (id != null && id > 0) {
@@ -480,19 +497,21 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     id = id ?: 0,
                     title = title,
                     username = username,
-                    encryptedPassword = encrypted,
-                    iv = iv,
+                    encryptedPassword = encryptedFields.encPw,
+                    iv = encryptedFields.pwIv,
                     url = url,
-                    notes = notes,
+                    notes = "",
                     categoryId = categoryId,
                     isFavorite = isFavorite,
                     createdAt = createdAt,
                     updatedAt = now,
-                    encryptedTotpSecret = encryptedTotp?.first,
-                    totpIv = encryptedTotp?.second,
+                    encryptedTotpSecret = encryptedFields.encTotp,
+                    totpIv = encryptedFields.totpIv,
                     customOrder = customOrder,
                     icon = icon,
-                    excludeFromAudit = excludeFromAudit
+                    excludeFromAudit = excludeFromAudit,
+                    encryptedNotes = encryptedFields.encNotes,
+                    notesIv = encryptedFields.notesIv
                 )
                 if (id != null) {
                     passwordDao.updatePassword(entry)
@@ -551,13 +570,18 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                                 throw IllegalStateException("Failed to decrypt 2FA secret for '${it.title}'. Export aborted to prevent data loss.", e)
                             }
                         } else null
+                        val plaintextNotes = try {
+                            cryptoManager.decryptOptional(it.encryptedNotes, it.notesIv, it.notes)
+                        } catch (e: Exception) {
+                            throw IllegalStateException("Failed to decrypt notes for '${it.title}'. Export aborted to prevent data loss.", e)
+                        }
                         PasswordBackup(
                             id = it.id,
                             title = it.title,
                             username = it.username,
                             plaintext = plainPw,
                             url = it.url,
-                            notes = it.notes,
+                            notes = plaintextNotes,
                             categoryId = it.categoryId,
                             isFavorite = it.isFavorite,
                             createdAt = it.createdAt,
@@ -574,11 +598,16 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         } catch (e: Exception) {
                             throw IllegalStateException("Failed to decrypt API key '${it.serviceName}'. Export aborted to prevent data loss.", e)
                         }
+                        val plaintextNotes = try {
+                            cryptoManager.decryptOptional(it.encryptedNotes, it.notesIv, it.notes)
+                        } catch (e: Exception) {
+                            throw IllegalStateException("Failed to decrypt notes for API key '${it.serviceName}'. Export aborted to prevent data loss.", e)
+                        }
                         ApiKeyBackup(
                             id = it.id,
                             serviceName = it.serviceName,
                             plaintext = plaintext,
-                            notes = it.notes,
+                            notes = plaintextNotes,
                             categoryId = it.categoryId,
                             isFavorite = it.isFavorite,
                             createdAt = it.createdAt,
@@ -695,7 +724,22 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 // Step 2: Re-encrypt all plaintext values with the Android Keystore key off the main thread.
-                data class EncryptedPwEntry(val enc: String, val iv: String, val totpEnc: String?, val totpIv: String?, val backup: PasswordBackup)
+                data class EncryptedPwEntry(
+                    val enc: String,
+                    val iv: String,
+                    val totpEnc: String?,
+                    val totpIv: String?,
+                    val notesEnc: String,
+                    val notesIv: String,
+                    val backup: PasswordBackup
+                )
+                data class EncryptedApiEntry(
+                    val enc: String,
+                    val iv: String,
+                    val notesEnc: String,
+                    val notesIv: String,
+                    val backup: ApiKeyBackup
+                )
                 data class EncryptedPasskeyBackup(val encKey: String, val iv: String, val backup: PasskeyBackup)
                 val (encryptedPasswords, encryptedApiKeys, encryptedPasskeys) = withContext(Dispatchers.Default) {
                     val pwList = payload.passwords.orEmpty().map { p ->
@@ -703,11 +747,13 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         val totpPair = if (!p.plaintextTotp.isNullOrBlank()) {
                             cryptoManager.encrypt(p.plaintextTotp)
                         } else null
-                        EncryptedPwEntry(enc, iv, totpPair?.first, totpPair?.second, p)
+                        val (notesEnc, notesIv) = cryptoManager.encryptOptional(p.notes ?: "")
+                        EncryptedPwEntry(enc, iv, totpPair?.first, totpPair?.second, notesEnc, notesIv, p)
                     }
                     val apiList = payload.apiKeys.orEmpty().map { k ->
                         val (enc, iv) = cryptoManager.encrypt(k.plaintext ?: "")
-                        Triple(enc, iv, k)
+                        val (notesEnc, notesIv) = cryptoManager.encryptOptional(k.notes ?: "")
+                        EncryptedApiEntry(enc, iv, notesEnc, notesIv, k)
                     }
                     val pkList = payload.passkeys.orEmpty().mapNotNull { pk ->
                         val plainKey = pk.plaintextPrivateKey
@@ -779,7 +825,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             encryptedPassword = entry.enc,
                             iv = entry.iv,
                             url = entry.backup.url ?: "",
-                            notes = entry.backup.notes ?: "",
+                            notes = "",
                             categoryId = entry.backup.categoryId?.let { passwordCategoryIdMap[it] },
                             isFavorite = entry.backup.isFavorite ?: false,
                             createdAt = entry.backup.createdAt ?: System.currentTimeMillis(),
@@ -788,24 +834,28 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             totpIv = entry.totpIv,
                             customOrder = entry.backup.customOrder ?: 0,
                             icon = entry.backup.icon,
-                            excludeFromAudit = entry.backup.excludeFromAudit ?: false
+                            excludeFromAudit = entry.backup.excludeFromAudit ?: false,
+                            encryptedNotes = entry.notesEnc,
+                            notesIv = entry.notesIv
                         )
                     }
                     passwordDao.insertPasswords(passwordsToInsert)
 
                     // Batch insert API keys
-                    val apiKeysToInsert = encryptedApiKeys.map { (enc, iv, k) ->
+                    val apiKeysToInsert = encryptedApiKeys.map { entry ->
                         ApiKeyEntry(
-                            serviceName = k.serviceName ?: "",
-                            encryptedApiKey = enc,
-                            iv = iv,
-                            notes = k.notes ?: "",
-                            categoryId = k.categoryId?.let { apiKeyCategoryIdMap[it] },
-                            isFavorite = k.isFavorite ?: false,
-                            createdAt = k.createdAt ?: System.currentTimeMillis(),
-                            updatedAt = k.updatedAt ?: System.currentTimeMillis(),
-                            customOrder = k.customOrder ?: 0,
-                            icon = k.icon
+                            serviceName = entry.backup.serviceName ?: "",
+                            encryptedApiKey = entry.enc,
+                            iv = entry.iv,
+                            notes = "",
+                            categoryId = entry.backup.categoryId?.let { apiKeyCategoryIdMap[it] },
+                            isFavorite = entry.backup.isFavorite ?: false,
+                            createdAt = entry.backup.createdAt ?: System.currentTimeMillis(),
+                            updatedAt = entry.backup.updatedAt ?: System.currentTimeMillis(),
+                            customOrder = entry.backup.customOrder ?: 0,
+                            icon = entry.backup.icon,
+                            encryptedNotes = entry.notesEnc,
+                            notesIv = entry.notesIv
                         )
                     }
                     db.apiKeyDao().insertApiKeys(apiKeysToInsert)
@@ -970,7 +1020,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     val encPw: String,
                     val iv: String,
                     val url: String,
-                    val notes: String,
+                    val encNotes: String,
+                    val notesIv: String,
                     val categoryName: String?,
                     val isFavorite: Boolean,
                     val encTotp: String?,
@@ -984,13 +1035,15 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         val totpPair = if (!entry.totpSecret.isNullOrBlank()) {
                             cryptoManager.encrypt(entry.totpSecret)
                         } else null
+                        val (encNotes, notesIv) = cryptoManager.encryptOptional(entry.notes)
                         EncryptedImportEntry(
                             title = entry.title,
                             username = entry.username,
                             encPw = encPw,
                             iv = iv,
                             url = entry.url,
-                            notes = entry.notes,
+                            encNotes = encNotes,
+                            notesIv = notesIv,
                             categoryName = entry.categoryName,
                             isFavorite = entry.isFavorite,
                             encTotp = totpPair?.first,
@@ -1052,11 +1105,13 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                                     encryptedPassword = entry.encPw,
                                     iv = entry.iv,
                                     url = entry.url,
-                                    notes = entry.notes,
+                                    notes = "",
                                     categoryId = categoryId,
                                     isFavorite = entry.isFavorite,
                                     encryptedTotpSecret = entry.encTotp,
-                                    totpIv = entry.totpIv
+                                    totpIv = entry.totpIv,
+                                    encryptedNotes = entry.encNotes,
+                                    notesIv = entry.notesIv
                                 )
                             )
                         }
@@ -1120,19 +1175,23 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         loadJob = viewModelScope.launch {
             passwordDao.getPasswordById(id).collect { entry ->
                 if (entry != null) {
-                    val (decrypted, decryptedTotp) = withContext(Dispatchers.Default) {
+                    val (decrypted, decryptedTotp, decryptedNotes) = withContext(Dispatchers.Default) {
                         val pw = decryptPassword(entry)
                         val totp = if (entry.encryptedTotpSecret != null && entry.totpIv != null) {
                             try {
                                 cryptoManager.decrypt(entry.encryptedTotpSecret, entry.totpIv)
                             } catch (_: Exception) { "" }
                         } else ""
-                        Pair(pw, totp)
+                        val notes = try {
+                            cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                        } catch (_: Exception) { "*** Decryption failed ***" }
+                        Triple(pw, totp, notes)
                     }
                     _uiState.value = _uiState.value.copy(
                         selectedPassword = entry,
                         decryptedPassword = decrypted,
                         decryptedTotpSecret = decryptedTotp,
+                        decryptedNotes = decryptedNotes,
                         isLoading = false
                     )
                 } else {
@@ -1140,6 +1199,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         selectedPassword = null,
                         decryptedPassword = "",
                         decryptedTotpSecret = "",
+                        decryptedNotes = "",
                         isLoading = false
                     )
                 }

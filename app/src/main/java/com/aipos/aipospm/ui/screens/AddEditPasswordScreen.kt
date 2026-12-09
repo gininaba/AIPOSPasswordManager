@@ -193,7 +193,7 @@ fun AddEditPasswordScreen(
     }
 
     // Populate fields once when entry is loaded
-    LaunchedEffect(uiState.selectedPassword, uiState.decryptedPassword, hasLoadedInitialData) {
+    LaunchedEffect(uiState.selectedPassword, uiState.decryptedPassword, uiState.decryptedNotes, hasLoadedInitialData) {
         if (isEditing && !hasLoadedInitialData) {
             val entry = uiState.selectedPassword
             if (entry != null && entry.id == passwordId && !uiState.isLoading) {
@@ -201,7 +201,7 @@ fun AddEditPasswordScreen(
                 username = entry.username
                 password = uiState.decryptedPassword
                 url = entry.url
-                notes = entry.notes
+                notes = uiState.decryptedNotes
                 selectedCategoryId = entry.categoryId
                 isFavorite = entry.isFavorite
                 iconId = entry.icon

@@ -23,5 +23,12 @@ data class ApiKeyEntry(
     val deletedAt: Long? = null,
     @ColumnInfo(defaultValue = "0")
     val customOrder: Int = 0,
-    val icon: String? = null
-)
+    val icon: String? = null,
+    @ColumnInfo(defaultValue = "")
+    val encryptedNotes: String = "",
+    @ColumnInfo(defaultValue = "")
+    val notesIv: String = ""
+) {
+    val hasNotes: Boolean
+        get() = encryptedNotes.isNotBlank() || notes.isNotBlank()
+}

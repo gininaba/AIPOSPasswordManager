@@ -839,12 +839,9 @@ private fun PasswordCard(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    } else if (entry.notes.isNotBlank()) {
-                        val notePreview = remember(entry.notes) {
-                            entry.notes.lineSequence().firstOrNull()?.trim().orEmpty()
-                        }
+                    } else if (entry.hasNotes) {
                         Text(
-                            text = notePreview,
+                            text = "Encrypted note",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -852,7 +849,7 @@ private fun PasswordCard(
                         )
                     }
 
-                    val showNoteBadge = !isBreached && !isReused && entry.username.isBlank() && entry.notes.isNotBlank()
+                    val showNoteBadge = !isBreached && !isReused && entry.username.isBlank() && entry.hasNotes
                     if (isBreached || isReused || showNoteBadge || categoryName != null) {
                         Row(
                             modifier = Modifier.padding(top = 4.dp),

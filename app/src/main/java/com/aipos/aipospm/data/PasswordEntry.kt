@@ -29,5 +29,12 @@ data class PasswordEntry(
     val customOrder: Int = 0,
     val icon: String? = null,
     @ColumnInfo(defaultValue = "0")
-    val excludeFromAudit: Boolean = false
-)
+    val excludeFromAudit: Boolean = false,
+    @ColumnInfo(defaultValue = "")
+    val encryptedNotes: String = "",
+    @ColumnInfo(defaultValue = "")
+    val notesIv: String = ""
+) {
+    val hasNotes: Boolean
+        get() = encryptedNotes.isNotBlank() || notes.isNotBlank()
+}

@@ -29,6 +29,7 @@ import kotlinx.coroutines.withContext
 data class ApiKeyUiState(
     val selectedApiKey: ApiKeyEntry? = null,
     val decryptedApiKey: String = "",
+    val decryptedNotes: String = "",
     val isLoading: Boolean = false,
     val error: String? = null,
     val saveSuccess: Boolean = false
@@ -206,8 +207,10 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         viewModelScope.launch {
             try {
-                val (encrypted, iv) = withContext(Dispatchers.Default) {
-                    cryptoManager.encrypt(apiKey)
+                val (encrypted, iv, encryptedNotesPair) = withContext(Dispatchers.Default) {
+                    val (enc, keyIv) = cryptoManager.encrypt(apiKey)
+                    val notesPair = cryptoManager.encryptOptional(notes)
+                    Triple(enc, keyIv, notesPair)
                 }
                 val existing = if (id != null && id > 0) {
                     val selected = _uiState.value.selectedApiKey
@@ -227,13 +230,15 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
                     serviceName = serviceName,
                     encryptedApiKey = encrypted,
                     iv = iv,
-                    notes = notes,
+                    notes = "",
                     categoryId = categoryId,
                     isFavorite = isFavorite,
                     createdAt = createdAt,
                     updatedAt = now,
                     customOrder = customOrder,
-                    icon = icon
+                    icon = icon,
+                    encryptedNotes = encryptedNotesPair.first,
+                    notesIv = encryptedNotesPair.second
                 )
                 if (id != null) {
                     apiKeyDao.updateApiKey(entry)
@@ -255,22 +260,30 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
         loadJob = viewModelScope.launch {
             apiKeyDao.getApiKeyById(id).collect { entry ->
                 if (entry != null) {
-                    val decrypted = withContext(Dispatchers.Default) {
-                        try {
+                    val (decrypted, decryptedNotes) = withContext(Dispatchers.Default) {
+                        val key = try {
                             cryptoManager.decrypt(entry.encryptedApiKey, entry.iv)
                         } catch (_: Exception) {
                             "*** Decryption failed ***"
                         }
+                        val notes = try {
+                            cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                        } catch (_: Exception) {
+                            "*** Decryption failed ***"
+                        }
+                        key to notes
                     }
                     _uiState.value = _uiState.value.copy(
                         selectedApiKey = entry,
                         decryptedApiKey = decrypted,
+                        decryptedNotes = decryptedNotes,
                         isLoading = false
                     )
                 } else {
                     _uiState.value = _uiState.value.copy(
                         selectedApiKey = null,
                         decryptedApiKey = "",
+                        decryptedNotes = "",
                         isLoading = false
                     )
                 }

@@ -1,5 +1,10 @@
 package com.aipos.aipospm
 
+import android.database.Cursor
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aipos.aipospm.data.ApiKeyEntry
+import com.aipos.aipospm.data.AppDatabase
+import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.PasswordBreachChecker
 import com.aipos.aipospm.security.SessionAuditCache
@@ -9,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
 
 class StableSecurityHardeningTest {
@@ -120,6 +126,108 @@ class StableSecurityHardeningTest {
         assertEquals(32, upgradedHash.size)
         assertArrayEquals(legacyHash, legacyHashRepeat)
         assertFalse(legacyHash.contentEquals(upgradedHash))
+    }
+
+    // -------------------------------------------------------------------------
+    // Batch B (#1): Encrypted Notes at Rest & Room v7 -> v8 Migration
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun entryHasNotes_supportsEncryptedNotesAndLegacyFallback() {
+        val emptyPw = PasswordEntry(title = "A", username = "", encryptedPassword = "e", iv = "i")
+        val encPw = emptyPw.copy(encryptedNotes = "cipherNotes", notesIv = "ivNotes", notes = "")
+        val legacyPw = emptyPw.copy(notes = "legacy text")
+
+        assertFalse(emptyPw.hasNotes)
+        assertTrue(encPw.hasNotes)
+        assertTrue(legacyPw.hasNotes)
+
+        val emptyApi = ApiKeyEntry(serviceName = "OpenAI", encryptedApiKey = "e", iv = "i")
+        val encApi = emptyApi.copy(encryptedNotes = "cipherApiNotes", notesIv = "ivApiNotes", notes = "")
+        assertFalse(emptyApi.hasNotes)
+        assertTrue(encApi.hasNotes)
+    }
+
+    @Test
+    fun migration7To8_addsColumnsEncryptsLegacyNotesAndWipesPlaintext() {
+        val executedSql = mutableListOf<String>()
+        val updateCalls = mutableListOf<Pair<String, List<Any?>>>()
+
+        val legacyPasswords = listOf(1 to "Recovery codes: 1111-2222", 3 to "Seed hint")
+        val legacyApiKeys = listOf(7 to "Production webhook secret")
+
+        fun fakeCursor(rows: List<Pair<Int, String>>): Cursor {
+            var idx = -1
+            return Proxy.newProxyInstance(
+                Cursor::class.java.classLoader,
+                arrayOf(Cursor::class.java)
+            ) { _, method, args ->
+                when (method.name) {
+                    "moveToNext" -> {
+                        idx++
+                        idx < rows.size
+                    }
+                    "getInt" -> rows[idx].first
+                    "getString" -> rows[idx].second
+                    "close" -> Unit
+                    else -> null
+                }
+            } as Cursor
+        }
+
+        val fakeDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            when (method.name) {
+                "execSQL" -> {
+                    val sql = args[0] as String
+                    if (args.size == 1) {
+                        executedSql.add(sql)
+                    } else {
+                        @Suppress("UNCHECKED_CAST")
+                        val bindArgs = (args[1] as Array<Any?>).toList()
+                        updateCalls.add(sql to bindArgs)
+                    }
+                    Unit
+                }
+                "query" -> {
+                    val sql = args[0] as String
+                    when {
+                        sql.contains("FROM passwords") -> fakeCursor(legacyPasswords)
+                        sql.contains("FROM api_keys") -> fakeCursor(legacyApiKeys)
+                        else -> fakeCursor(emptyList())
+                    }
+                }
+                else -> null
+            }
+        } as SupportSQLiteDatabase
+
+        val migration = AppDatabase.createMigration7To8 { plain ->
+            "ENC($plain)" to "IV(${plain.length})"
+        }
+        migration.migrate(fakeDb)
+
+        // All 4 new columns added with NOT NULL DEFAULT ''
+        assertEquals(4, executedSql.size)
+        assertTrue(executedSql.any { it.contains("ALTER TABLE passwords ADD COLUMN encryptedNotes TEXT NOT NULL DEFAULT ''") })
+        assertTrue(executedSql.any { it.contains("ALTER TABLE passwords ADD COLUMN notesIv TEXT NOT NULL DEFAULT ''") })
+        assertTrue(executedSql.any { it.contains("ALTER TABLE api_keys ADD COLUMN encryptedNotes TEXT NOT NULL DEFAULT ''") })
+        assertTrue(executedSql.any { it.contains("ALTER TABLE api_keys ADD COLUMN notesIv TEXT NOT NULL DEFAULT ''") })
+
+        // All 3 legacy non-empty note rows encrypted and plaintext column wiped to ''
+        assertEquals(3, updateCalls.size)
+        assertEquals(
+            "UPDATE passwords SET encryptedNotes = ?, notesIv = ?, notes = '' WHERE id = ?",
+            updateCalls[0].first
+        )
+        assertEquals(listOf<Any?>("ENC(Recovery codes: 1111-2222)", "IV(25)", 1), updateCalls[0].second)
+        assertEquals(listOf<Any?>("ENC(Seed hint)", "IV(9)", 3), updateCalls[1].second)
+        assertEquals(
+            "UPDATE api_keys SET encryptedNotes = ?, notesIv = ?, notes = '' WHERE id = ?",
+            updateCalls[2].first
+        )
+        assertEquals(listOf<Any?>("ENC(Production webhook secret)", "IV(25)", 7), updateCalls[2].second)
     }
 }
 

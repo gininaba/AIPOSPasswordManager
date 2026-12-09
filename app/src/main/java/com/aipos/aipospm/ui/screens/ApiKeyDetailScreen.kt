@@ -335,7 +335,7 @@ fun ApiKeyDetailScreen(
                     }
                 }
 
-                if (entry.notes.isNotEmpty()) {
+                if (uiState.decryptedNotes.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -352,7 +352,7 @@ fun ApiKeyDetailScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = entry.notes,
+                                text = uiState.decryptedNotes,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }

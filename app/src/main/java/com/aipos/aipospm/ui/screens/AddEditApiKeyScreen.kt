@@ -123,13 +123,13 @@ fun AddEditApiKeyScreen(
         }
     }
 
-    LaunchedEffect(uiState.selectedApiKey, uiState.decryptedApiKey, hasLoadedInitialData) {
+    LaunchedEffect(uiState.selectedApiKey, uiState.decryptedApiKey, uiState.decryptedNotes, hasLoadedInitialData) {
         if (isEditing && !hasLoadedInitialData) {
             val entry = uiState.selectedApiKey
             if (entry != null && entry.id == apiKeyId && !uiState.isLoading) {
                 serviceName = entry.serviceName
                 apiKey = uiState.decryptedApiKey
-                notes = entry.notes
+                notes = uiState.decryptedNotes
                 selectedCategoryId = entry.categoryId
                 isFavorite = entry.isFavorite
                 iconId = entry.icon
