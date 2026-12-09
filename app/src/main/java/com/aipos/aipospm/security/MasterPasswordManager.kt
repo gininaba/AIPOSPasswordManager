@@ -332,6 +332,28 @@ class MasterPasswordManager(context: Context) {
     }
 
     /**
+     * Diagnostic result returned by the authenticated Settings "Verify Key File" action.
+     * Distinguishes a valid key file, a regenerated file with formatting drift (BOM / trailing
+     * newline / edge spaces), a readable wrong file, and an empty/damaged/unreadable file.
+     */
+    sealed class KeyFileDiagnosticResult {
+        data class Valid(val label: String?, val byteCount: Long) : KeyFileDiagnosticResult()
+        data class FormattingDrift(
+            val label: String?,
+            val byteCount: Long,
+            val hasUtf8Bom: Boolean,
+            val hasTrailingNewline: Boolean,
+            val hasEdgeWhitespace: Boolean
+        ) : KeyFileDiagnosticResult()
+        data class WrongFile(
+            val label: String?,
+            val byteCount: Long,
+            val hasFormattingArtifacts: Boolean
+        ) : KeyFileDiagnosticResult()
+        data class DamagedOrInvalid(val label: String?, val reason: String) : KeyFileDiagnosticResult()
+    }
+
+    /**
      * Canonical suspend helper that enforces lockout, streams and hashes the user-selected
      * SAF key file on Dispatchers.IO, verifies its digest on Dispatchers.Default, and returns
      * a typed result shared across AuthViewModel, AutofillAuthActivity, and PasskeyAuthActivity.
@@ -356,7 +378,9 @@ class MasterPasswordManager(context: Context) {
         }
 
         val digestHex = digestResult.getOrElse { err ->
-            return KeyFileVerifyResult.Error(err.message ?: "Failed to read key file")
+            return KeyFileVerifyResult.Error(
+                "Damaged or unreadable key file: ${err.message ?: "Failed to read key file"}"
+            )
         }
 
         val matched = withContext(Dispatchers.Default) {
@@ -369,10 +393,84 @@ class MasterPasswordManager(context: Context) {
             val msg = if (remaining > 0L) {
                 "Too many attempts. Try again in ${remaining}s."
             } else {
-                "Invalid key file"
+                "This file does not match your enrolled key file"
             }
             KeyFileVerifyResult.Error(msg)
         }
+    }
+
+    /**
+     * Non-lockout diagnostic verification for the authenticated Settings "Verify Key File" action.
+     * Never modifies failed-attempt counters and never loosens strict vault unlock matching.
+     */
+    suspend fun diagnoseKeyFileUri(
+        contentResolver: ContentResolver,
+        uri: Uri,
+        label: String? = null
+    ): KeyFileDiagnosticResult {
+        if (!isKeyFileEnabled()) {
+            return KeyFileDiagnosticResult.DamagedOrInvalid(
+                label = label,
+                reason = "No key file is currently configured."
+            )
+        }
+
+        val inspectionResult = withContext(Dispatchers.IO) {
+            try {
+                contentResolver.openInputStream(uri)?.use { stream ->
+                    KeyFileCrypto.inspectStream(stream)
+                } ?: Result.failure(IllegalStateException("Could not open the selected file."))
+            } catch (e: Exception) {
+                Result.failure(IllegalStateException("Could not read file: ${e.message}", e))
+            }
+        }
+
+        val inspection = inspectionResult.getOrElse { err ->
+            return KeyFileDiagnosticResult.DamagedOrInvalid(
+                label = label,
+                reason = err.message ?: "The file could not be read or appears damaged."
+            )
+        }
+
+        return withContext(Dispatchers.Default) {
+            if (matchesStoredKeyFileDigestReadOnly(inspection.exactDigestHex)) {
+                KeyFileDiagnosticResult.Valid(
+                    label = label,
+                    byteCount = inspection.byteCount
+                )
+            } else if (
+                inspection.strippedDigestHex != null &&
+                matchesStoredKeyFileDigestReadOnly(inspection.strippedDigestHex)
+            ) {
+                KeyFileDiagnosticResult.FormattingDrift(
+                    label = label,
+                    byteCount = inspection.byteCount,
+                    hasUtf8Bom = inspection.hasUtf8Bom,
+                    hasTrailingNewline = inspection.hasTrailingNewline,
+                    hasEdgeWhitespace = inspection.hasEdgeWhitespace
+                )
+            } else {
+                KeyFileDiagnosticResult.WrongFile(
+                    label = label,
+                    byteCount = inspection.byteCount,
+                    hasFormattingArtifacts = inspection.hasFormattingArtifacts
+                )
+            }
+        }
+    }
+
+    /**
+     * Constant-time read-only check against the enrolled key file verifier without touching
+     * brute-force lockout counters or triggering key upgrades.
+     */
+    private fun matchesStoredKeyFileDigestReadOnly(fileDigestHex: String): Boolean {
+        val storedHash = prefs.getString(KEY_FILE_HASH, null) ?: return false
+        val saltBase64 = prefs.getString(KEY_FILE_SALT, null) ?: return false
+        val salt = Base64.decode(saltBase64, Base64.NO_WRAP)
+        val storedIterations = prefs.getInt(KEY_FILE_ITERATIONS, 0)
+        val effectiveIterations = resolveEffectiveIterations(storedIterations)
+        val inputHash = hashPassword(fileDigestHex, salt, effectiveIterations)
+        return constantTimeEquals(storedHash, inputHash)
     }
 
     /**

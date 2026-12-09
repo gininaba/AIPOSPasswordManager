@@ -260,37 +260,41 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Generates a fresh 512-bit random key file, writes it to the user-chosen SAF destination URI,
-     * and enrolls its salted hash for Key File Unlock.
+     * Generates a fresh 512-bit printable UTF-8 key file (86 Base64url chars, no BOM, no trailing
+     * newline, no spaces), writes it to the user-chosen SAF destination URI, and enrolls its
+     * salted hash for Key File Unlock.
      */
     fun generateAndEnrollKeyFile(
         uri: Uri,
-        onResult: (success: Boolean, errorMessage: String?) -> Unit
+        onResult: (success: Boolean, generatedKeyText: String?, errorMessage: String?) -> Unit
     ) {
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
-                val rawKeyBytes = KeyFileCrypto.generateKeyFileBytes()
+                val keyChars = KeyFileCrypto.generatePrintableKeyText()
+                val keyBytes = KeyFileCrypto.asciiCharsToUtf8Bytes(keyChars)
                 try {
                     val outputStream = getApplication<Application>().contentResolver.openOutputStream(uri)
-                        ?: return@withContext Result.failure<Pair<String, String?>>(
+                        ?: return@withContext Result.failure<Triple<String, String?, String>>(
                             IllegalStateException("Could not write to the selected location.")
                         )
                     outputStream.use { out ->
-                        out.write(rawKeyBytes)
+                        out.write(keyBytes)
                         out.flush()
                     }
-                    val digestHex = KeyFileCrypto.hashBytesToHex(rawKeyBytes).getOrThrow()
+                    val digestHex = KeyFileCrypto.hashBytesToHex(keyBytes).getOrThrow()
                     val label = resolveUriDisplayName(uri)
-                    Result.success(digestHex to label)
+                    val printableText = String(keyChars)
+                    Result.success(Triple(digestHex, label, printableText))
                 } catch (e: Exception) {
                     Result.failure(IllegalStateException("Failed to create key file: ${e.message}", e))
                 } finally {
-                    rawKeyBytes.fill(0)
+                    keyBytes.fill(0)
+                    keyChars.fill('\u0000')
                 }
             }
 
-            val (digestHex, label) = result.getOrElse { err ->
-                onResult(false, err.message ?: "Failed to generate key file")
+            val (digestHex, label, printableText) = result.getOrElse { err ->
+                onResult(false, null, err.message ?: "Failed to generate key file")
                 return@launch
             }
 
@@ -301,7 +305,26 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
                 isKeyFileEnabled = true,
                 keyFileLabel = masterPasswordManager.getKeyFileLabel()
             )
-            onResult(true, null)
+            onResult(true, printableText, null)
+        }
+    }
+
+    /**
+     * Runs a non-lockout diagnostic check on a user-selected file inside Settings to confirm
+     * whether it opens the vault, has formatting drift, is a wrong file, or is damaged/empty.
+     */
+    fun diagnoseKeyFile(
+        uri: Uri,
+        onResult: (MasterPasswordManager.KeyFileDiagnosticResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            val label = withContext(Dispatchers.IO) { resolveUriDisplayName(uri) }
+            val result = masterPasswordManager.diagnoseKeyFileUri(
+                contentResolver = getApplication<Application>().contentResolver,
+                uri = uri,
+                label = label
+            )
+            onResult(result)
         }
     }
 
