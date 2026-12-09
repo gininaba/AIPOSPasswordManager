@@ -169,12 +169,17 @@ Fill usernames and passwords into any mobile application or browser with zero ma
 
 ---
 
-## 9. Encrypted Backups & CSV Imports
+## 9. Local Key File Unlock, Encrypted Backups & Third-Party Imports
 
+- **Local Key File Unlock (Zero Keyboard Typing)**:
+  - Go to **Settings > Security > Local Key File Unlock** and confirm your Master Password.
+  - Choose **Generate & Save Key File (.key)** to create a fresh 512-bit random `aipos-vault.key` file, or **Choose Existing Local File** to enroll any local file (such as an existing KeePassDX `.keyx` file).
+  - Once enabled, tap **Unlock with Key File** on the lock screen (or **Key File** on Autofill / Passkey unlock sheets) to unlock without typing on a keyboard. Your Master Password and Emergency Recovery Key always remain available as fallback.
 - **Encrypted Backup Export & Restore**:
-  - Export your vault data to an encrypted backup file (`aipospm_backup.bin`) using a dedicated backup password with confirmation validation.
-  - Transfer the encrypted backup file to a new device and import it safely using your backup password.
-- **Third-Party CSV Import**:
-  - Import credentials from Bitwarden, KeePass, or 1Password CSV exports directly in the Settings menu (*Settings > Security & Data > Import from CSV*).
-  - *Bitwarden Notes*: Export your vault from Bitwarden using standard CSV format. If your CSV was created in Excel or exported on Windows with a Byte Order Mark (BOM), or in a non-English locale, full normalization and direct Bitwarden `.json` vault import support are actively scheduled for the next app update.
+  - Export your vault data and app preferences to an encrypted backup file (`aipospm_backup.bin`) using a dedicated backup password with confirmation validation.
+  - Transfer the encrypted backup file to a new device and import it safely from **Settings > Backup & Restore** or directly from the first-launch **Setup** screen.
+- **Third-Party JSON & CSV Vault Imports**:
+  - Open **Settings > Backup & Restore > Import CSV or JSON Vault**.
+  - **Bitwarden JSON (Unencrypted `.json`)**: Imports logins, FIDO2/WebAuthn passkeys (`fido2Credentials`), TOTP secrets, folders, favorites, and secure notes—with automatic duplicate skipping for passkeys.
+  - **CSV Exports**: Imports UTF-8 BOM-safe localized CSV exports from Bitwarden, KeePass, and 1Password (100% offline).
 
