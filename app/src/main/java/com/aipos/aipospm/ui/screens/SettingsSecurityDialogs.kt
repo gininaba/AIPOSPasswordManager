@@ -6,16 +6,23 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -23,7 +30,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +47,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -46,8 +57,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aipos.aipospm.MainActivity
+import com.aipos.aipospm.autofill.AutofillMatcher
 import com.aipos.aipospm.security.ClipboardHelper
 import com.aipos.aipospm.security.KeyFileCrypto
 import com.aipos.aipospm.security.MasterPasswordManager
@@ -214,9 +227,10 @@ internal fun LocalKeyFileDialog(
                 } else {
                     Text(
                         text = "Unlock AIPOS by selecting a local key file without typing on any keyboard. " +
-                            "Generated files contain 512-bit printable UTF-8 text saved as \"aipos\" (no extension), " +
-                            "or you can enroll any existing local file (such as a KeePassDX .keyx file). " +
-                            "Your Master Password and Emergency Recovery Key always remain available as fallback.",
+                            "AIPOS hashes the file's exact raw bytes (no trimming or normalization).\n\n" +
+                            "• Generated file: an opaque 86-character 512-bit UTF-8 secret saved as \"aipos\" (no extension) — back up the file or its text to recreate it later.\n" +
+                            "• Imported file: any existing local file (e.g. a KeePassDX .keyx file), hashed as raw binary bytes.\n\n" +
+                            "Your Master Password and Recovery Key recover a lost key file on this device; export an Encrypted Backup to recover on a new phone or after a factory reset.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     if (isKeyFileEnabled) {
@@ -598,4 +612,382 @@ private data class DiagnosticBannerStyle(
     val title: String,
     val body: String
 )
+
+/**
+ * Dialog to view, remove, or manually add excluded sites/apps that will never trigger
+ * Android's "Save password to AIPOS?" prompt (#21 Point 5).
+ */
+@Composable
+internal fun SavePromptExceptionsDialog(
+    exceptions: Set<String>,
+    onAddException: (String) -> Boolean,
+    onRemoveException: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var manualInput by remember { mutableStateOf("") }
+    var inputError by remember { mutableStateOf<String?>(null) }
+    val sortedExceptions = remember(exceptions) { exceptions.sorted() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Save Prompt Exceptions") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "AIPOS will not prompt to save new passwords on these sites or apps. You can also exclude a site or app directly from the Save sheet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = manualInput,
+                        onValueChange = {
+                            manualInput = it
+                            inputError = null
+                        },
+                        label = { Text("Domain or app package") },
+                        placeholder = { Text("e.g. example.com") },
+                        singleLine = true,
+                        isError = inputError != null,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            val added = onAddException(manualInput)
+                            if (added) {
+                                manualInput = ""
+                                inputError = null
+                            } else {
+                                inputError = "Enter a valid domain or package name"
+                            }
+                        },
+                        enabled = manualInput.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add exception",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (inputError != null) {
+                    Text(
+                        text = inputError!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (sortedExceptions.isEmpty()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    ) {
+                        Text(
+                            text = "No excluded sites or apps yet.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            sortedExceptions.forEachIndexed { index, origin ->
+                                val isApp = origin.startsWith("androidapp://")
+                                val pkgName = if (isApp) origin.removePrefix("androidapp://") else null
+                                val displayLabel = remember(origin) {
+                                    if (pkgName != null) {
+                                        AutofillMatcher.resolveAppLabel(context, pkgName) ?: pkgName
+                                    } else {
+                                        origin
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = displayLabel,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (pkgName != null && displayLabel != pkgName) {
+                                            Text(
+                                                text = pkgName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    IconButton(onClick = { onRemoveException(origin) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.DeleteOutline,
+                                            contentDescription = "Remove $displayLabel",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                                if (index < sortedExceptions.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        }
+    )
+}
+
+/**
+ * Self-contained dialog for setting the encrypted backup password during Export (#21 Point 6).
+ * Supports both a dedicated custom backup password (typed twice) and a single-entry verified
+ * "Use Master Password" mode so typos can never produce an unopenable backup.
+ */
+@Composable
+internal fun SetBackupPasswordDialog(
+    authViewModel: AuthViewModel,
+    isBackupInProgress: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmedForExport: (password: String, includeAppSettings: Boolean) -> Unit
+) {
+    var useMasterPassword by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var confirmPasswordVisible by remember { mutableStateOf(false) }
+    var includeAppSettings by remember { mutableStateOf(true) }
+    var isVerifyingMaster by remember { mutableStateOf(false) }
+    var masterVerifyError by remember { mutableStateOf<String?>(null) }
+
+    val meetsMinLength = password.length >= 8
+    val customPasswordsMatch = meetsMinLength && password == confirmPassword
+    val canProceed = if (useMasterPassword) {
+        password.isNotBlank() && !isVerifyingMaster && !isBackupInProgress
+    } else {
+        customPasswordsMatch && !isBackupInProgress
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isBackupInProgress && !isVerifyingMaster) onDismiss()
+        },
+        title = { Text("Set Backup Password") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    text = if (useMasterPassword) {
+                        "Enter your Master Password once to verify it and encrypt this backup file."
+                    } else {
+                        "Enter a password (at least 8 characters) to encrypt your backup file. You will need this password to restore your vault data on any device."
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isVerifyingMaster && !isBackupInProgress) {
+                            useMasterPassword = !useMasterPassword
+                            password = ""
+                            confirmPassword = ""
+                            masterVerifyError = null
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = useMasterPassword,
+                        enabled = !isVerifyingMaster && !isBackupInProgress,
+                        onCheckedChange = { checked ->
+                            useMasterPassword = checked
+                            password = ""
+                            confirmPassword = ""
+                            masterVerifyError = null
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Use Master Password",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Type once & verify against your vault Master Password",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        masterVerifyError = null
+                    },
+                    label = { Text(if (useMasterPassword) "Master Password" else "Backup Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false
+                    ),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    isError = if (useMasterPassword) {
+                        masterVerifyError != null
+                    } else {
+                        password.isNotEmpty() && !meetsMinLength
+                    },
+                    supportingText = {
+                        if (useMasterPassword && masterVerifyError != null) {
+                            Text(masterVerifyError!!, color = MaterialTheme.colorScheme.error)
+                        } else if (!useMasterPassword && password.isNotEmpty() && !meetsMinLength) {
+                            Text("At least 8 characters required", color = MaterialTheme.colorScheme.error)
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+                if (!useMasterPassword) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it },
+                        label = { Text("Confirm Backup Password") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
+                        trailingIcon = {
+                            IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (confirmPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (confirmPasswordVisible) "Hide password" else "Show password"
+                                )
+                            }
+                        },
+                        isError = confirmPassword.isNotEmpty() && !customPasswordsMatch,
+                        supportingText = {
+                            if (confirmPassword.isNotEmpty() && !customPasswordsMatch) {
+                                Text("Passwords do not match", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(enabled = !isVerifyingMaster && !isBackupInProgress) {
+                            includeAppSettings = !includeAppSettings
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = includeAppSettings,
+                        enabled = !isVerifyingMaster && !isBackupInProgress,
+                        onCheckedChange = { includeAppSettings = it }
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Include app settings",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Auto-lock, screen privacy, sort order, swipe & autofill",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (useMasterPassword) {
+                        if (isVerifyingMaster) return@TextButton
+                        val entered = password
+                        isVerifyingMaster = true
+                        masterVerifyError = null
+                        authViewModel.verifyMasterPasswordForAction(entered) { ok, err ->
+                            isVerifyingMaster = false
+                            if (ok) {
+                                onConfirmedForExport(entered, includeAppSettings)
+                            } else {
+                                masterVerifyError = err ?: "Incorrect master password"
+                            }
+                        }
+                    } else if (customPasswordsMatch) {
+                        onConfirmedForExport(password, includeAppSettings)
+                    }
+                },
+                enabled = canProceed
+            ) {
+                Text(if (isVerifyingMaster) "Verifying..." else "Save to File")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isBackupInProgress && !isVerifyingMaster
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
 

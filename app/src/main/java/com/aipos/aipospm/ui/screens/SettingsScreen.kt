@@ -141,6 +141,7 @@ fun SettingsScreen(
     val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
     val swipeToDeleteEnabled by vaultPrefs.swipeToDeleteEnabled.collectAsStateWithLifecycle()
     val autofillSavePromptEnabled by vaultPrefs.autofillSavePromptEnabled.collectAsStateWithLifecycle()
+    val autofillSaveExceptions by vaultPrefs.autofillSaveExceptions.collectAsStateWithLifecycle()
     val themeMode by vaultPrefs.themeMode.collectAsStateWithLifecycle()
     val dynamicColorEnabled by vaultPrefs.dynamicColorEnabled.collectAsStateWithLifecycle()
     var showWhatsNewSheet by remember { mutableStateOf(false) }
@@ -206,15 +207,11 @@ fun SettingsScreen(
     val isBiometricEnabled = authState.isBiometricEnabled
 
     // Backup states (kept in memory only — never serialized to instance state Bundle)
-    var backupPasswordToSet by remember { mutableStateOf("") }
-    var confirmBackupPasswordToSet by remember { mutableStateOf("") }
-    var backupPasswordVisible by remember { mutableStateOf(false) }
-    var confirmBackupPasswordVisible by remember { mutableStateOf(false) }
     var showSetBackupPasswordDialog by remember { mutableStateOf(false) }
     var pendingExportPassword by remember { mutableStateOf("") }
-    var includeAppSettings by remember { mutableStateOf(true) }
     var pendingIncludeSettings by remember { mutableStateOf(true) }
     var isBackupInProgress by remember { mutableStateOf(false) }
+    var showSaveExceptionsDialog by remember { mutableStateOf(false) }
 
     var backupPasswordToEnter by remember { mutableStateOf("") }
     var backupPasswordToEnterVisible by remember { mutableStateOf(false) }
@@ -302,8 +299,6 @@ fun SettingsScreen(
     ) { uri ->
         val pwd = pendingExportPassword
         pendingExportPassword = ""
-        backupPasswordToSet = ""
-        confirmBackupPasswordToSet = ""
         if (uri != null && pwd.isNotEmpty()) {
             try {
                 context.contentResolver.takePersistableUriPermission(
@@ -354,136 +349,26 @@ fun SettingsScreen(
 
     // Set Backup Password Dialog (for export)
     if (showSetBackupPasswordDialog) {
-        val meetsMinLength = backupPasswordToSet.length >= 8
-        val passwordsMatch = meetsMinLength && backupPasswordToSet == confirmBackupPasswordToSet
-        AlertDialog(
-            onDismissRequest = {
-                if (!isBackupInProgress) {
-                    showSetBackupPasswordDialog = false
-                    backupPasswordToSet = ""
-                    confirmBackupPasswordToSet = ""
-                }
-            },
-            title = { Text("Set Backup Password") },
-            text = {
-                Column {
-                    Text(
-                        text = "Enter a password (at least 8 characters) to encrypt your backup file. You will need this password to restore your vault data on any device.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    OutlinedTextField(
-                        value = backupPasswordToSet,
-                        onValueChange = { backupPasswordToSet = it },
-                        label = { Text("Backup Password") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = if (backupPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            autoCorrectEnabled = false
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = { backupPasswordVisible = !backupPasswordVisible }) {
-                                Icon(
-                                    imageVector = if (backupPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = if (backupPasswordVisible) "Hide password" else "Show password"
-                                )
-                            }
-                        },
-                        isError = backupPasswordToSet.isNotEmpty() && !meetsMinLength,
-                        supportingText = {
-                            if (backupPasswordToSet.isNotEmpty() && !meetsMinLength) {
-                                Text("At least 8 characters required", color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = confirmBackupPasswordToSet,
-                        onValueChange = { confirmBackupPasswordToSet = it },
-                        label = { Text("Confirm Backup Password") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = if (confirmBackupPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            autoCorrectEnabled = false
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = { confirmBackupPasswordVisible = !confirmBackupPasswordVisible }) {
-                                Icon(
-                                    imageVector = if (confirmBackupPasswordVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                    contentDescription = if (confirmBackupPasswordVisible) "Hide password" else "Show password"
-                                )
-                            }
-                        },
-                        isError = confirmBackupPasswordToSet.isNotEmpty() && !passwordsMatch,
-                        supportingText = {
-                            if (confirmBackupPasswordToSet.isNotEmpty() && !passwordsMatch) {
-                                Text("Passwords do not match", color = MaterialTheme.colorScheme.error)
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { includeAppSettings = !includeAppSettings }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = includeAppSettings,
-                            onCheckedChange = { includeAppSettings = it }
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Include app settings",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "Auto-lock, screen privacy, sort order, swipe & autofill",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (passwordsMatch) {
-                            pendingExportPassword = backupPasswordToSet
-                            pendingIncludeSettings = includeAppSettings
-                            showSetBackupPasswordDialog = false
-                            MainActivity.setExpectingExternalActivity(true)
-                            exportLauncher.launch("aipospm_backup.bin")
-                        }
-                    },
-                    enabled = passwordsMatch && !isBackupInProgress
-                ) {
-                    Text("Save to File")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        showSetBackupPasswordDialog = false
-                        backupPasswordToSet = ""
-                        confirmBackupPasswordToSet = ""
-                    },
-                    enabled = !isBackupInProgress
-                ) {
-                    Text("Cancel")
-                }
+        SetBackupPasswordDialog(
+            authViewModel = authViewModel,
+            isBackupInProgress = isBackupInProgress,
+            onDismiss = { showSetBackupPasswordDialog = false },
+            onConfirmedForExport = { exportPassword, includeSettings ->
+                pendingExportPassword = exportPassword
+                pendingIncludeSettings = includeSettings
+                showSetBackupPasswordDialog = false
+                MainActivity.setExpectingExternalActivity(true)
+                exportLauncher.launch("aipospm_backup.bin")
             }
+        )
+    }
+
+    if (showSaveExceptionsDialog) {
+        SavePromptExceptionsDialog(
+            exceptions = autofillSaveExceptions,
+            onAddException = { raw -> vaultPrefs.addAutofillSaveException(raw) },
+            onRemoveException = { origin -> vaultPrefs.removeAutofillSaveException(origin) },
+            onDismiss = { showSaveExceptionsDialog = false }
         )
     }
 
@@ -818,6 +703,29 @@ fun SettingsScreen(
                     SettingsGroupDivider()
 
                     SettingsNavigationRow(
+                        title = "Save Prompt Exceptions",
+                        subtitle = if (autofillSaveExceptions.isEmpty()) {
+                            "Manage sites and apps that never ask to save passwords"
+                        } else {
+                            val count = autofillSaveExceptions.size
+                            "$count excluded ${if (count == 1) "site or app" else "sites or apps"} — tap to manage"
+                        },
+                        badgeText = if (autofillSaveExceptions.isNotEmpty()) "${autofillSaveExceptions.size}" else null,
+                        badgeContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        badgeContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { showSaveExceptionsDialog = true },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
                         title = "Passkey Provider",
                         subtitle = when {
                             !supportsPasskeys -> "Upgrade to Android 14+ to enable system-wide offline Passwords & Passkeys"
@@ -1067,10 +975,6 @@ fun SettingsScreen(
                         ) {
                             Button(
                                 onClick = {
-                                    backupPasswordToSet = ""
-                                    confirmBackupPasswordToSet = ""
-                                    backupPasswordVisible = false
-                                    confirmBackupPasswordVisible = false
                                     showSetBackupPasswordDialog = true
                                 },
                                 interactionSource = exportBtnInteractionSource,

@@ -77,7 +77,9 @@ object AutofillStructureParser {
         val isSingleCharOtpBox: Boolean,
         val isNumericOrTel: Boolean,
         val isEditableText: Boolean,
-        val isNonLogin: Boolean
+        val isNonLogin: Boolean,
+        val isLockedOtpSibling: Boolean = false,
+        val currentTextLength: Int = 0
     )
 
     private data class CandidateNode(
@@ -94,6 +96,7 @@ object AutofillStructureParser {
         val isNumericOrTel: Boolean,
         val isEditableText: Boolean,
         val isNonLogin: Boolean,
+        val isLockedOtpSibling: Boolean = false,
         val currentText: String?
     )
 
@@ -130,7 +133,33 @@ object AutofillStructureParser {
                 val autofillId = node.autofillId ?: return@traverseNode
                 // Strictly ignore non-fillable elements (checkboxes like "Passwort einblenden",
                 // hidden inputs like <input type="hidden" name="email">, labels, links, buttons).
-                if (!isFillableTextNode(node)) return@traverseNode
+                // Allow readonly/disabled text/numeric HTML <input> nodes ONLY as locked split-OTP
+                // sibling candidates (never eligible as username/password login fields).
+                if (!isFillableTextNode(node)) {
+                    if (isLockedOtpSiblingNode(node)) {
+                        val lockedText = extractNodeText(node)
+                        rawCandidates.add(
+                            CandidateNode(
+                                autofillId = autofillId,
+                                isFocused = node.isFocused,
+                                isVisible = isEffectivelyVisible || node.isFocused,
+                                hasNonZeroBounds = node.width > 0 && node.height > 0,
+                                isPassword = false,
+                                isNewPassword = false,
+                                isConfirmPassword = false,
+                                isUsername = false,
+                                isOtp = false,
+                                isSingleCharOtpBox = isSingleCharOtpHtmlInput(extractHtmlAttributes(node)),
+                                isNumericOrTel = isNumericOrTelHtmlInput(extractHtmlAttributes(node)),
+                                isEditableText = false,
+                                isNonLogin = false,
+                                isLockedOtpSibling = true,
+                                currentText = lockedText
+                            )
+                        )
+                    }
+                    return@traverseNode
+                }
 
                 // Evaluate OTP BEFORE password so German "Einmal-Passwort" / "One-time password"
                 // is never misclassified as a login password field.
@@ -199,7 +228,9 @@ object AutofillStructureParser {
                     isSingleCharOtpBox = it.isSingleCharOtpBox,
                     isNumericOrTel = it.isNumericOrTel,
                     isEditableText = it.isEditableText,
-                    isNonLogin = it.isNonLogin
+                    isNonLogin = it.isNonLogin,
+                    isLockedOtpSibling = it.isLockedOtpSibling,
+                    currentTextLength = it.currentText?.length ?: 0
                 )
             },
             hasOtpPageContext = hasOtpPageContext,
@@ -404,9 +435,10 @@ object AutofillStructureParser {
             val tier1Runs = collectRuns(
                 predicate = { !it.isPassword && (it.isSingleCharOtpBox || it.isOtp) },
                 acceptRun = { run ->
+                    val hasEnabled = run.any { !it.value.isLockedOtpSibling }
                     val singleCharCount = run.count { it.value.isSingleCharOtpBox }
                     val explicitOtpCount = run.count { it.value.isOtp }
-                    singleCharCount >= 3 || explicitOtpCount >= 4
+                    hasEnabled && (singleCharCount >= 3 || explicitOtpCount >= 4)
                 }
             )
             if (tier1Runs.isNotEmpty()) {
@@ -414,41 +446,77 @@ object AutofillStructureParser {
             }
         }
 
-        // Tier 2: Anchored OTP expansion — e.g. Box 1 has autocomplete="one-time-code" or OTP hint,
-        // and Boxes 2..6 are plain <input type="number"> / inputmode="numeric" / single-char boxes.
+        // Tier 2: Anchored OTP expansion —
+        // 2a: Box 1 has isOtp/isSingleCharOtpBox and siblings are numeric/tel/single-char/locked (4..8 boxes).
+        // 2b: GeckoView/WebLibre 6-box TOTP where Box 1 has isOtp, isSingleCharOtpBox, or focused
+        //     isNumericOrTel (numeric keypad), while unfocused Boxes 2..6 appear as plain short
+        //     editable or readonly/disabled inputs (exactly 6 boxes, zero password fields).
         if (!hasVisiblePasswords || focusedEntry?.value?.isOtp == true) {
-            val tier2Runs = collectRuns(
+            val anchoredNumericRuns = collectRuns(
                 predicate = {
                     !it.isPassword && !it.isUsername && !it.isNonLogin &&
-                        (it.isOtp || it.isSingleCharOtpBox || it.isNumericOrTel)
+                        (it.isOtp || it.isSingleCharOtpBox || it.isNumericOrTel || it.isLockedOtpSibling)
                 },
                 acceptRun = { run ->
-                    run.any { it.value.isOtp } || run.count { it.value.isSingleCharOtpBox } >= 3
+                    val hasEnabled = run.any { !it.value.isLockedOtpSibling }
+                    hasEnabled && (run.any { it.value.isOtp } || run.count { it.value.isSingleCharOtpBox } >= 3)
                 }
             )
-            if (tier2Runs.isNotEmpty()) {
-                return pickBestRun(tier2Runs)
+            if (anchoredNumericRuns.isNotEmpty()) {
+                return pickBestRun(anchoredNumericRuns)
+            }
+
+            if (!hasVisiblePasswords) {
+                val anchoredSixBoxRuns = collectRuns(
+                    predicate = {
+                        !it.isPassword && !it.isUsername && !it.isNonLogin &&
+                            (it.isOtp || it.isSingleCharOtpBox || it.isNumericOrTel || it.isEditableText || it.isLockedOtpSibling) &&
+                            it.currentTextLength <= 1
+                    },
+                    acceptRun = { run ->
+                        val hasEnabled = run.any { !it.value.isLockedOtpSibling }
+                        val hasAnchor = run.any {
+                            it.value.isOtp ||
+                                it.value.isSingleCharOtpBox ||
+                                (it.value.isFocused && it.value.isNumericOrTel)
+                        }
+                        run.size == 6 && hasEnabled && hasAnchor
+                    }
+                )
+                if (anchoredSixBoxRuns.isNotEmpty()) {
+                    return pickBestRun(anchoredSixBoxRuns)
+                }
             }
         }
 
-        // Tier 3: Page-context-confirmed split OTP boxes — page visibly displays 2FA/TOTP text
-        // (e.g. "Zwei-Faktor-Authentifizierung", "Einmal-Passwort", "Two-Factor", "Verification code")
-        // and has a contiguous run of 4..8 numeric inputs (or 6 plain editable inputs) with no password fields.
-        if (!hasVisiblePasswords && hasOtpPageContext) {
+        // Tier 3: Passwordless split OTP boxes — handles both Chromium (where page headings set
+        // hasOtpPageContext) and GeckoView/WebLibre (which omits non-form heading text from AssistStructure).
+        if (!hasVisiblePasswords) {
             val numericRuns = collectRuns(
-                predicate = { !it.isPassword && !it.isUsername && !it.isNonLogin && it.isNumericOrTel },
-                acceptRun = { true }
+                predicate = {
+                    !it.isPassword && !it.isUsername && !it.isNonLogin &&
+                        (it.isNumericOrTel || it.isLockedOtpSibling)
+                },
+                acceptRun = { run ->
+                    val hasEnabledNumeric = run.any { it.value.isNumericOrTel && !it.value.isLockedOtpSibling }
+                    hasEnabledNumeric && (hasOtpPageContext || run.size in 4..8)
+                }
             )
             if (numericRuns.isNotEmpty()) {
                 return pickBestRun(numericRuns)
             }
 
-            val genericSixBoxRuns = collectRuns(
-                predicate = { !it.isPassword && !it.isUsername && !it.isNonLogin && it.isEditableText },
-                acceptRun = { run -> run.size == 6 || run.any { it.value.isFocused } }
-            )
-            if (genericSixBoxRuns.isNotEmpty()) {
-                return pickBestRun(genericSixBoxRuns)
+            if (hasOtpPageContext) {
+                val genericContextRuns = collectRuns(
+                    predicate = { !it.isPassword && !it.isUsername && !it.isNonLogin && (it.isEditableText || it.isLockedOtpSibling) },
+                    acceptRun = { run ->
+                        run.any { !it.value.isLockedOtpSibling } &&
+                            (run.size == 6 || run.any { it.value.isFocused })
+                    }
+                )
+                if (genericContextRuns.isNotEmpty()) {
+                    return pickBestRun(genericContextRuns)
+                }
             }
         }
 
@@ -527,6 +595,40 @@ object AutofillStructureParser {
             if (key == "aria-hidden" && value == "true") return false
         }
         return true
+    }
+
+    /**
+     * Detects an HTML `<input>` that is only excluded from [isFillableHtmlInput] because it has
+     * `disabled` or `readonly` (common for boxes 2..6 of split 6-digit TOTP widgets until box 1
+     * is typed). Never treated as a login username or password input.
+     */
+    internal fun isLockedOtpSiblingHtmlInput(
+        tag: String?,
+        attributes: List<Pair<String, String>>
+    ): Boolean {
+        val cleanTag = tag?.lowercase(Locale.ROOT)?.trim() ?: ""
+        if (cleanTag != "input") return false
+        var hasDisabledOrReadonly = false
+        for ((rawKey, rawValue) in attributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawValue.lowercase(Locale.ROOT).trim()
+            if (key == "type" && (value in NON_TEXT_HTML_INPUT_TYPES || value == "password" || value == "email" || value == "search")) {
+                return false
+            }
+            if (key == "hidden" && value != "false") return false
+            if (key == "aria-hidden" && value == "true") return false
+            if ((key == "disabled" || key == "readonly") && value != "false") {
+                hasDisabledOrReadonly = true
+            }
+        }
+        return hasDisabledOrReadonly
+    }
+
+    private fun isLockedOtpSiblingNode(node: AssistStructure.ViewNode): Boolean {
+        val htmlInfo = node.htmlInfo ?: return false
+        val tag = htmlInfo.tag?.lowercase(Locale.ROOT)?.trim() ?: ""
+        if (tag != "input") return false
+        return isLockedOtpSiblingHtmlInput(tag, extractHtmlAttributes(node))
     }
 
     internal fun isHiddenHtmlElement(attributes: List<Pair<String, String>>): Boolean {

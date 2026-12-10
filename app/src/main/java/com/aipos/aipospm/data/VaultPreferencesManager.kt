@@ -3,6 +3,8 @@ package com.aipos.aipospm.data
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import com.aipos.aipospm.autofill.AutofillMatcher
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +41,9 @@ class VaultPreferencesManager(context: Context) {
     )
     val autofillSavePromptEnabled: StateFlow<Boolean> = _autofillSavePromptEnabled.asStateFlow()
 
+    private val _autofillSaveExceptions = MutableStateFlow(readAutofillSaveExceptions())
+    val autofillSaveExceptions: StateFlow<Set<String>> = _autofillSaveExceptions.asStateFlow()
+
     private val _themeMode = MutableStateFlow(readThemeMode())
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
 
@@ -56,6 +61,7 @@ class VaultPreferencesManager(context: Context) {
         private const val KEY_HAS_SEEDED_CATEGORY_PRESETS = "has_seeded_category_presets"
         private const val KEY_SWIPE_TO_DELETE_ENABLED = "swipe_to_delete_enabled"
         private const val KEY_AUTOFILL_SAVE_PROMPT_ENABLED = "autofill_save_prompt_enabled"
+        private const val KEY_AUTOFILL_SAVE_EXCEPTIONS = "autofill_save_prompt_exceptions"
         private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled"
@@ -86,8 +92,8 @@ class VaultPreferencesManager(context: Context) {
          */
         fun resolveAppVersionInfo(
             context: Context,
-            fallbackVersionCode: Int = 18,
-            fallbackVersionName: String = "1.7.0-beta.7"
+            fallbackVersionCode: Int = 20,
+            fallbackVersionName: String = "1.7.0-beta.9"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -102,6 +108,72 @@ class VaultPreferencesManager(context: Context) {
             } catch (_: Exception) {
                 fallbackVersionCode to fallbackVersionName
             }
+        }
+
+        /**
+         * Normalizes a web domain or Android package into a canonical Save Prompt Exception key.
+         * Web domains are stored as clean lowercase domains (e.g. `amazon.de`); native Android
+         * apps are stored as `androidapp://<package>`.
+         */
+        fun normalizeSaveExceptionOrigin(
+            webDomain: String?,
+            packageName: String?
+        ): String? {
+            if (!webDomain.isNullOrBlank()) {
+                val cleaned = AutofillMatcher.extractCleanDomain(webDomain)
+                    .ifBlank { webDomain.trim().lowercase(Locale.ROOT) }
+                return cleaned.takeIf { it.isNotBlank() }
+            }
+            if (!packageName.isNullOrBlank()) {
+                val cleanPkg = packageName.trim().lowercase(Locale.ROOT)
+                return if (cleanPkg.isNotBlank()) "androidapp://$cleanPkg" else null
+            }
+            return null
+        }
+
+        /**
+         * Normalizes user-typed input from the Save Prompt Exceptions Settings dialog.
+         */
+        fun normalizeManualSaveException(rawInput: String): String? {
+            val trimmed = rawInput.trim().lowercase(Locale.ROOT)
+            if (trimmed.isBlank()) return null
+            if (trimmed.startsWith("androidapp://")) {
+                val pkg = trimmed.removePrefix("androidapp://").trim().trimEnd('/')
+                return if (pkg.isNotBlank()) "androidapp://$pkg" else null
+            }
+            val domain = AutofillMatcher.extractCleanDomain(trimmed)
+            return domain.ifBlank { trimmed }.takeIf { it.isNotBlank() }
+        }
+
+        /**
+         * Checks whether a given webDomain / packageName matches any configured Save Prompt Exception.
+         * Matches exact domain, subdomains of an excluded domain (e.g. `ap.amazon.de` -> `amazon.de`),
+         * and native Android packages (either `androidapp://<pkg>` or bare `<pkg>`).
+         */
+        fun isOriginInSaveExceptions(
+            webDomain: String?,
+            packageName: String?,
+            exceptions: Set<String>
+        ): Boolean {
+            if (exceptions.isEmpty()) return false
+            if (!webDomain.isNullOrBlank()) {
+                val rawHost = webDomain.trim().lowercase(Locale.ROOT)
+                val cleanDomain = AutofillMatcher.extractCleanDomain(rawHost).ifBlank { rawHost }
+                for (ex in exceptions) {
+                    if (ex.startsWith("androidapp://")) continue
+                    if (cleanDomain == ex || rawHost == ex ||
+                        cleanDomain.endsWith(".$ex") || rawHost.endsWith(".$ex")
+                    ) {
+                        return true
+                    }
+                }
+                return false
+            }
+            if (!packageName.isNullOrBlank()) {
+                val cleanPkg = packageName.trim().lowercase(Locale.ROOT)
+                return ("androidapp://$cleanPkg" in exceptions) || (cleanPkg in exceptions)
+            }
+            return false
         }
     }
 
@@ -171,6 +243,40 @@ class VaultPreferencesManager(context: Context) {
     fun setAutofillSavePromptEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_AUTOFILL_SAVE_PROMPT_ENABLED, enabled).apply()
         _autofillSavePromptEnabled.value = enabled
+    }
+
+    private fun readAutofillSaveExceptions(): Set<String> {
+        // Always copy the Set returned by SharedPreferences to avoid mutating internal state
+        return prefs.getStringSet(KEY_AUTOFILL_SAVE_EXCEPTIONS, emptySet())
+            ?.mapNotNull { it?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotBlank) }
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    fun getAutofillSaveExceptions(): Set<String> = readAutofillSaveExceptions()
+
+    fun isAutofillSaveExcepted(webDomain: String?, packageName: String?): Boolean {
+        return isOriginInSaveExceptions(webDomain, packageName, readAutofillSaveExceptions())
+    }
+
+    fun addAutofillSaveException(origin: String): Boolean {
+        val normalized = normalizeManualSaveException(origin) ?: return false
+        val updated = readAutofillSaveExceptions() + normalized
+        prefs.edit().putStringSet(KEY_AUTOFILL_SAVE_EXCEPTIONS, updated.toSet()).apply()
+        _autofillSaveExceptions.value = updated
+        return true
+    }
+
+    fun removeAutofillSaveException(origin: String) {
+        val updated = readAutofillSaveExceptions() - origin
+        prefs.edit().putStringSet(KEY_AUTOFILL_SAVE_EXCEPTIONS, updated.toSet()).apply()
+        _autofillSaveExceptions.value = updated
+    }
+
+    fun setAutofillSaveExceptions(origins: Set<String>) {
+        val normalized = origins.mapNotNull { normalizeManualSaveException(it) }.toSet()
+        prefs.edit().putStringSet(KEY_AUTOFILL_SAVE_EXCEPTIONS, normalized).apply()
+        _autofillSaveExceptions.value = normalized
     }
 
     fun getLastSeenVersionCode(): Int {

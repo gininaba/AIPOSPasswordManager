@@ -73,6 +73,13 @@ class AiposAutofillService : AutofillService() {
             return
         }
 
+        // Never offer autofill chips or Save prompts inside AIPOS's own screens (#21)
+        val callerPackage = structure.activityComponent?.packageName
+        if (callerPackage == this.packageName) {
+            runCatching { callback.onSuccess(null) }
+            return
+        }
+
         val isManualRequest = (request.flags and FillRequest.FLAG_MANUAL_REQUEST) != 0
 
         val fillJob = serviceScope.launch {
@@ -148,19 +155,22 @@ class AiposAutofillService : AutofillService() {
                         responseBuilder = responseBuilder,
                         parsed = parsed,
                         matches = matches,
+                        hasRecentStep1Session = recentEntryId != null,
                         inlineSpecs = inlineSpecs,
                         maxInlineSlots = maxInlineSlots
                     )
 
                     // Smart SaveInfo gating: only prompt to save on genuinely new accounts or explicit sign-up/change-password flows,
-                    // never for unknown browser domains or already-saved Android OS Settings PIN screens.
+                    // never inside AIPOS itself, never for excluded sites/apps, unknown browser domains, or already-saved OS PIN screens.
                     if (shouldAttachSaveInfo(
                             savePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled(),
                             hasPasswordField = parsed.passwordId != null,
                             hasMatches = matches.isNotEmpty(),
                             isNewPasswordFlow = parsed.isNewPasswordFlow,
                             webDomain = parsed.webDomain,
-                            packageName = parsed.packageName
+                            packageName = parsed.packageName,
+                            ownPackageName = this@AiposAutofillService.packageName,
+                            isOriginExcepted = vaultPrefs.isAutofillSaveExcepted(parsed.webDomain, parsed.packageName)
                         )
                     ) {
                         buildSaveInfo(parsed)?.let { responseBuilder.setSaveInfo(it) }
@@ -293,6 +303,7 @@ class AiposAutofillService : AutofillService() {
         responseBuilder: FillResponse.Builder,
         parsed: ParsedAutofillStructure,
         matches: List<PasswordEntry>,
+        hasRecentStep1Session: Boolean,
         inlineSpecs: List<android.widget.inline.InlinePresentationSpec>,
         maxInlineSlots: Int
     ) {
@@ -369,7 +380,8 @@ class AiposAutofillService : AutofillService() {
             hasPasswordId = parsed.passwordId != null,
             hasUsernameId = parsed.usernameId != null,
             isPasswordFocused = parsed.focusedId != null && parsed.focusedId == parsed.passwordId,
-            usernameText = parsed.usernameText
+            usernameText = parsed.usernameText,
+            hasRecentStep1Session = hasRecentStep1Session
         )
 
         for ((idx, match) in matches.take(maxMatchChips).withIndex()) {
@@ -480,6 +492,14 @@ class AiposAutofillService : AutofillService() {
                 val saveContext = AutofillStructureParser.parseSaveContext(request.fillContexts)
                 if (saveContext == null || saveContext.password.isBlank()) {
                     callback.onSuccess()
+                    return@launch
+                }
+
+                // Never save credentials from AIPOS's own screens or user-excluded sites/apps (#21)
+                if (saveContext.packageName == this@AiposAutofillService.packageName ||
+                    vaultPrefs.isAutofillSaveExcepted(saveContext.webDomain, saveContext.packageName)
+                ) {
+                    runCatching { callback.onSuccess() }
                     return@launch
                 }
 
@@ -635,8 +655,9 @@ class AiposAutofillService : AutofillService() {
 
         /**
          * Determines whether SaveInfo should be attached to a FillResponse.
-         * Suppresses save prompts on already-saved credentials, unknown browser contexts
-         * (missing webDomain), and OS settings PIN flows once an entry already exists.
+         * Suppresses save prompts inside AIPOS itself, for user-excluded sites/apps,
+         * on already-saved credentials, unknown browser contexts (missing webDomain),
+         * and OS settings PIN flows once an entry already exists.
          */
         internal fun shouldAttachSaveInfo(
             savePromptEnabled: Boolean,
@@ -644,9 +665,12 @@ class AiposAutofillService : AutofillService() {
             hasMatches: Boolean,
             isNewPasswordFlow: Boolean,
             webDomain: String?,
-            packageName: String?
+            packageName: String?,
+            ownPackageName: String? = null,
+            isOriginExcepted: Boolean = false
         ): Boolean {
-            if (!savePromptEnabled || !hasPasswordField) return false
+            if (!savePromptEnabled || !hasPasswordField || isOriginExcepted) return false
+            if (!ownPackageName.isNullOrBlank() && packageName == ownPackageName) return false
             val isTrustedBrowserMissingDomain =
                 webDomain.isNullOrBlank() &&
                     !packageName.isNullOrBlank() &&
@@ -663,17 +687,18 @@ class AiposAutofillService : AutofillService() {
 
         /**
          * Determines whether the inline credential chip should display "Password • <Site>"
-         * (true on Step-2 password-only pages, or when the user focused the password field
-         * while the username field is already filled).
+         * (true on Step-2 password-only pages, whenever the user actively focused the password
+         * box, or when continuing within the 45-second Step-1 -> Step-2 grace window).
          */
         internal fun shouldLabelAsPasswordStep(
             hasPasswordId: Boolean,
             hasUsernameId: Boolean,
             isPasswordFocused: Boolean,
-            usernameText: String?
+            usernameText: String? = null,
+            hasRecentStep1Session: Boolean = false
         ): Boolean {
             if (!hasPasswordId) return false
-            return !hasUsernameId || (isPasswordFocused && !usernameText.isNullOrBlank())
+            return !hasUsernameId || isPasswordFocused || hasRecentStep1Session
         }
 
         /**

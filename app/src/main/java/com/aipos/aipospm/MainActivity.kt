@@ -1,13 +1,16 @@
 package com.aipos.aipospm
 
+import android.graphics.Color
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
-import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.toArgb
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,7 +59,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+        )
         WindowSecurityHelper.applyOverlayProtection(this)
 
         // Initialize ViewModels
@@ -70,13 +76,11 @@ class MainActivity : FragmentActivity() {
         val masterPasswordManager = MasterPasswordManager.getInstance(this)
         val canUseBiometric = biometricHelper.canAuthenticate(this)
 
-        // Set initial window FLAG_SECURE state based on persisted preference
-        if (masterPasswordManager.isScreenSecurityEnabled()) {
-            window.setFlags(
-                WindowManager.LayoutParams.FLAG_SECURE,
-                WindowManager.LayoutParams.FLAG_SECURE
-            )
-        }
+        // Set initial window FLAG_SECURE & true-black Recent Apps background (#25)
+        WindowSecurityHelper.applyScreenPrivacy(
+            activity = this,
+            enabled = masterPasswordManager.isScreenSecurityEnabled()
+        )
 
         // Determine start destination
         val startDestination = when {
@@ -88,16 +92,14 @@ class MainActivity : FragmentActivity() {
             AIPOSPasswordManagerTheme {
                 val navController = rememberNavController()
                 val authState by authViewModel.uiState.collectAsStateWithLifecycle()
+                val themeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
 
-                DisposableEffect(authState.isScreenSecurityEnabled) {
-                    if (authState.isScreenSecurityEnabled) {
-                        window.setFlags(
-                            WindowManager.LayoutParams.FLAG_SECURE,
-                            WindowManager.LayoutParams.FLAG_SECURE
-                        )
-                    } else {
-                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
+                DisposableEffect(authState.isScreenSecurityEnabled, themeBackgroundArgb) {
+                    WindowSecurityHelper.applyScreenPrivacy(
+                        activity = this@MainActivity,
+                        enabled = authState.isScreenSecurityEnabled,
+                        fallbackBackgroundColor = themeBackgroundArgb
+                    )
                     onDispose { }
                 }
 
@@ -111,6 +113,7 @@ class MainActivity : FragmentActivity() {
                     passkeyViewModel = passkeyViewModel,
                     generatorViewModel = generatorViewModel,
                     canUseBiometric = canUseBiometric,
+                    onLockVault = { lockVault() },
                     onBiometricAuth = {
                         biometricHelper.authenticate(
                             activity = this@MainActivity,

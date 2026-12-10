@@ -64,6 +64,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.PasswordEntry
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.WindowSecurityHelper
@@ -124,13 +125,33 @@ class AutofillSaveActivity : FragmentActivity() {
                 appLabel = AutofillMatcher.resolveAppLabel(this, payload.packageName)
             )
 
+        val exceptionOrigin = VaultPreferencesManager.normalizeSaveExceptionOrigin(
+            webDomain = payload.webDomain,
+            packageName = payload.packageName
+        )
+
         setContent {
             AIPOSPasswordManagerTheme {
                 SavePasswordBottomSheet(
                     payload = payload,
                     defaultTitle = defaultTitle,
                     displayTarget = displayTarget,
+                    canNeverAskAgain = exceptionOrigin != null,
                     onDismiss = {
+                        PendingAutofillSaveStore.consume(saveToken)
+                        setResult(Activity.RESULT_CANCELED)
+                        finish()
+                    },
+                    onNeverAskAgain = {
+                        if (exceptionOrigin != null) {
+                            VaultPreferencesManager.getInstance(this@AutofillSaveActivity)
+                                .addAutofillSaveException(exceptionOrigin)
+                            Toast.makeText(
+                                applicationContext,
+                                "Won't ask to save passwords for ${displayTarget ?: exceptionOrigin}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                         PendingAutofillSaveStore.consume(saveToken)
                         setResult(Activity.RESULT_CANCELED)
                         finish()
@@ -161,7 +182,9 @@ class AutofillSaveActivity : FragmentActivity() {
         payload: PendingSavePayload,
         defaultTitle: String,
         displayTarget: String?,
+        canNeverAskAgain: Boolean,
         onDismiss: () -> Unit,
+        onNeverAskAgain: () -> Unit,
         onCommitSave: (title: String, username: String, password: String) -> Unit
     ) {
         val isUpdate = payload.existingEntryId != null
@@ -356,6 +379,23 @@ class AutofillSaveActivity : FragmentActivity() {
                                     isUpdate -> "Update"
                                     else -> "Save"
                                 }
+                            )
+                        }
+                    }
+
+                    if (canNeverAskAgain) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = onNeverAskAgain,
+                            enabled = !isWorking,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Don't ask again for ${displayTarget ?: "this site/app"}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

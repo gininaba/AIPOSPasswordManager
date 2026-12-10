@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
@@ -116,6 +117,7 @@ fun HomeScreen(
     apiKeyViewModel: ApiKeyViewModel,
     categoryViewModel: CategoryViewModel,
     passkeyViewModel: PasskeyViewModel? = null,
+    onLockVault: () -> Unit = {},
     onNavigateToSettings: () -> Unit,
     onNavigateToAddPassword: () -> Unit,
     onNavigateToAddApiKey: () -> Unit,
@@ -211,6 +213,9 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onLockVault) {
+                        Icon(Icons.Default.Lock, contentDescription = "Lock vault")
+                    }
                     IconButton(onClick = onNavigateToSettings) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings")
                     }

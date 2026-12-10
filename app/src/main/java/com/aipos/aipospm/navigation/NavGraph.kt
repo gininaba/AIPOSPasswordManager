@@ -45,6 +45,7 @@ fun NavGraph(
     passkeyViewModel: PasskeyViewModel,
     generatorViewModel: PasswordGeneratorViewModel,
     canUseBiometric: Boolean,
+    onLockVault: () -> Unit = {},
     onBiometricAuth: () -> Unit
 ) {
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
@@ -122,6 +123,7 @@ fun NavGraph(
                 apiKeyViewModel = apiKeyViewModel,
                 categoryViewModel = categoryViewModel,
                 passkeyViewModel = passkeyViewModel,
+                onLockVault = onLockVault,
                 onNavigateToSettings = {
                     navController.navigate(Screen.Settings.route)
                 },

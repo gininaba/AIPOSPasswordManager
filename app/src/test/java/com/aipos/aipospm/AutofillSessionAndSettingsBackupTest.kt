@@ -140,6 +140,7 @@ class AutofillSessionAndSettingsBackupTest {
             apiKeyPinFavorites = false,
             swipeToDeleteEnabled = false,
             autofillSavePromptEnabled = true,
+            autofillSaveExceptions = listOf("amazon.de", "androidapp://com.example.bank"),
             themeMode = "DARK",
             dynamicColorEnabled = false
         )
@@ -160,6 +161,7 @@ class AutofillSessionAndSettingsBackupTest {
         assertEquals("CUSTOM", parsedV8.appSettings?.passwordSortOption)
         assertEquals(false, parsedV8.appSettings?.swipeToDeleteEnabled)
         assertEquals(true, parsedV8.appSettings?.autofillSavePromptEnabled)
+        assertEquals(listOf("amazon.de", "androidapp://com.example.bank"), parsedV8.appSettings?.autofillSaveExceptions)
         assertEquals("DARK", parsedV8.appSettings?.themeMode)
         assertEquals(false, parsedV8.appSettings?.dynamicColorEnabled)
 
@@ -185,6 +187,35 @@ class AutofillSessionAndSettingsBackupTest {
         assertTrue(ReleaseChangelogCatalog.GITHUB_RELEASES_URL.startsWith("https://github.com/"))
         assertTrue(ReleaseChangelogCatalog.FDROID_URL.startsWith("https://f-droid.org/"))
         assertTrue(ReleaseChangelogCatalog.OBTAINIUM_DEEPLINK_URL.startsWith("obtainium://add/https://github.com/"))
+    }
+
+    @Test
+    fun testSavePromptExceptionNormalizationAndMatching() {
+        assertEquals(
+            "amazon.de",
+            VaultPreferencesManager.normalizeSaveExceptionOrigin("https://www.amazon.de/ap/signin", "eu.weblibre.gecko")
+        )
+        assertEquals(
+            "androidapp://com.example.bank",
+            VaultPreferencesManager.normalizeSaveExceptionOrigin(null, "com.example.bank")
+        )
+        assertEquals(
+            "posteo.de",
+            VaultPreferencesManager.normalizeManualSaveException("  https://www.posteo.de/login ")
+        )
+        assertEquals(
+            "androidapp://com.example.app",
+            VaultPreferencesManager.normalizeManualSaveException("androidapp://com.example.app/")
+        )
+
+        val exceptions = setOf("amazon.de", "androidapp://com.example.bank", "com.bare.pkg")
+        assertTrue(VaultPreferencesManager.isOriginInSaveExceptions("amazon.de", "eu.weblibre.gecko", exceptions))
+        assertTrue(VaultPreferencesManager.isOriginInSaveExceptions("ap.amazon.de", "eu.weblibre.gecko", exceptions))
+        assertFalse(VaultPreferencesManager.isOriginInSaveExceptions("fakeamazon.de", "eu.weblibre.gecko", exceptions))
+        assertFalse(VaultPreferencesManager.isOriginInSaveExceptions("posteo.de", "eu.weblibre.gecko", exceptions))
+        assertTrue(VaultPreferencesManager.isOriginInSaveExceptions(null, "com.example.bank", exceptions))
+        assertTrue(VaultPreferencesManager.isOriginInSaveExceptions(null, "com.bare.pkg", exceptions))
+        assertFalse(VaultPreferencesManager.isOriginInSaveExceptions(null, "com.other.app", exceptions))
     }
 }
 

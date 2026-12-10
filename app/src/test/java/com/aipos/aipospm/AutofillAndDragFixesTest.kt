@@ -269,12 +269,12 @@ class AutofillAndDragFixesTest {
                 usernameText = "koala@example.de"
             )
         )
-        // Normal 1-step empty login form -> "<email> • amazon.de"
+        // Normal 1-step empty login form with focus on Username -> "<email> • amazon.de"
         assertFalse(
             AiposAutofillService.shouldLabelAsPasswordStep(
                 hasPasswordId = true,
                 hasUsernameId = true,
-                isPasswordFocused = true,
+                isPasswordFocused = false,
                 usernameText = null
             )
         )
@@ -429,6 +429,157 @@ class AutofillAndDragFixesTest {
                 candidates = normalLogin,
                 hasOtpPageContext = false,
                 hasVisiblePasswords = true
+            )
+        )
+
+        // GeckoView Posteo Pattern D: Box 1 focused numeric keypad (no page headings in GeckoView),
+        // Boxes 2..6 reported as plain editable text inputs -> must expand to all 6 boxes
+        val geckoPosteoFocusedNumeric = listOf(
+            box(focused = true, isNumeric = true),
+            box(),
+            box(),
+            box(),
+            box(),
+            box()
+        )
+        assertEquals(
+            listOf(0, 1, 2, 3, 4, 5),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = geckoPosteoFocusedNumeric,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // GeckoView Posteo Pattern E: Box 1 focused & enabled, Boxes 2..6 readonly/disabled until Box 1 typed
+        val geckoPosteoLockedSiblings = listOf(
+            box(focused = true, isNumeric = true),
+            AutofillStructureParser.OtpCandidateDescriptor(
+                isFocused = false, isVisible = true, isPassword = false, isUsername = false,
+                isOtp = false, isSingleCharOtpBox = false, isNumericOrTel = false,
+                isEditableText = false, isNonLogin = false, isLockedOtpSibling = true
+            ),
+            AutofillStructureParser.OtpCandidateDescriptor(
+                isFocused = false, isVisible = true, isPassword = false, isUsername = false,
+                isOtp = false, isSingleCharOtpBox = false, isNumericOrTel = false,
+                isEditableText = false, isNonLogin = false, isLockedOtpSibling = true
+            ),
+            AutofillStructureParser.OtpCandidateDescriptor(
+                isFocused = false, isVisible = true, isPassword = false, isUsername = false,
+                isOtp = false, isSingleCharOtpBox = false, isNumericOrTel = false,
+                isEditableText = false, isNonLogin = false, isLockedOtpSibling = true
+            ),
+            AutofillStructureParser.OtpCandidateDescriptor(
+                isFocused = false, isVisible = true, isPassword = false, isUsername = false,
+                isOtp = false, isSingleCharOtpBox = false, isNumericOrTel = false,
+                isEditableText = false, isNonLogin = false, isLockedOtpSibling = true
+            ),
+            AutofillStructureParser.OtpCandidateDescriptor(
+                isFocused = false, isVisible = true, isPassword = false, isUsername = false,
+                isOtp = false, isSingleCharOtpBox = false, isNumericOrTel = false,
+                isEditableText = false, isNonLogin = false, isLockedOtpSibling = true
+            )
+        )
+        assertEquals(
+            listOf(0, 1, 2, 3, 4, 5),
+            AutofillStructureParser.resolveOtpFieldIndices(
+                candidates = geckoPosteoLockedSiblings,
+                hasOtpPageContext = false,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // isLockedOtpSiblingHtmlInput accepts disabled/readonly text/number inputs but rejects password/email/hidden/checkbox
+        assertTrue(
+            AutofillStructureParser.isLockedOtpSiblingHtmlInput(
+                "input",
+                listOf("type" to "text", "disabled" to "true")
+            )
+        )
+        assertTrue(
+            AutofillStructureParser.isLockedOtpSiblingHtmlInput(
+                "input",
+                listOf("type" to "tel", "readonly" to "readonly")
+            )
+        )
+        assertFalse(
+            AutofillStructureParser.isLockedOtpSiblingHtmlInput(
+                "input",
+                listOf("type" to "password", "disabled" to "true")
+            )
+        )
+        assertFalse(
+            AutofillStructureParser.isLockedOtpSiblingHtmlInput(
+                "input",
+                listOf("type" to "email", "readonly" to "true")
+            )
+        )
+        assertFalse(
+            AutofillStructureParser.isLockedOtpSiblingHtmlInput(
+                "input",
+                listOf("type" to "checkbox", "disabled" to "true")
+            )
+        )
+    }
+
+    @Test
+    fun amazonStep2LabelAndSelfPackageAndExceptionSaveGating() {
+        // Amazon DE Step 2 on GeckoView: ghost usernameId with blank text, password focused -> Password • amazon.de
+        assertTrue(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = true,
+                hasUsernameId = true,
+                isPasswordFocused = true,
+                usernameText = null,
+                hasRecentStep1Session = false
+            )
+        )
+        // Within 45s Step 1 -> Step 2 grace window -> Password • amazon.de even before password focus event
+        assertTrue(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = true,
+                hasUsernameId = true,
+                isPasswordFocused = false,
+                usernameText = null,
+                hasRecentStep1Session = true
+            )
+        )
+        // Normal 1-step login with focus on Username box -> keep username label
+        assertFalse(
+            AiposAutofillService.shouldLabelAsPasswordStep(
+                hasPasswordId = true,
+                hasUsernameId = true,
+                isPasswordFocused = false,
+                usernameText = "prefilled@example.com",
+                hasRecentStep1Session = false
+            )
+        )
+
+        // Self-package exclusion (#21 Point 4): AIPOS must never attach SaveInfo inside com.aipos.aipospm
+        assertFalse(
+            AiposAutofillService.shouldAttachSaveInfo(
+                savePromptEnabled = true,
+                hasPasswordField = true,
+                hasMatches = false,
+                isNewPasswordFlow = true,
+                webDomain = null,
+                packageName = "com.aipos.aipospm",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginExcepted = false
+            )
+        )
+
+        // User Save Prompt Exception (#21 Point 5): excluded site/app must never attach SaveInfo
+        assertFalse(
+            AiposAutofillService.shouldAttachSaveInfo(
+                savePromptEnabled = true,
+                hasPasswordField = true,
+                hasMatches = false,
+                isNewPasswordFlow = true,
+                webDomain = "amazon.de",
+                packageName = "eu.weblibre.gecko",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginExcepted = true
             )
         )
     }

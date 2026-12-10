@@ -62,6 +62,7 @@ data class AppSettingsBackup(
     val apiKeyPinFavorites: Boolean? = null,
     val swipeToDeleteEnabled: Boolean? = null,
     val autofillSavePromptEnabled: Boolean? = null,
+    val autofillSaveExceptions: List<String>? = null,
     val themeMode: String? = null,
     val dynamicColorEnabled: Boolean? = null
 )
@@ -672,6 +673,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             apiKeyPinFavorites = vaultPrefs.getApiKeyPinFavorites(),
                             swipeToDeleteEnabled = vaultPrefs.isSwipeToDeleteEnabled(),
                             autofillSavePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled(),
+                            autofillSaveExceptions = vaultPrefs.getAutofillSaveExceptions().sorted(),
                             themeMode = vaultPrefs.getThemeMode().name,
                             dynamicColorEnabled = vaultPrefs.isDynamicColorEnabled()
                         )
@@ -933,6 +935,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     settings.apiKeyPinFavorites?.let { vaultPrefs.setApiKeyPinFavorites(it) }
                     settings.swipeToDeleteEnabled?.let { vaultPrefs.setSwipeToDeleteEnabled(it) }
                     settings.autofillSavePromptEnabled?.let { vaultPrefs.setAutofillSavePromptEnabled(it) }
+                    settings.autofillSaveExceptions?.let { vaultPrefs.setAutofillSaveExceptions(it.toSet()) }
                     settings.themeMode?.let { modeName ->
                         runCatching { com.aipos.aipospm.data.AppThemeMode.valueOf(modeName) }.getOrNull()?.let {
                             vaultPrefs.setThemeMode(it)
