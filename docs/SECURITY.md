@@ -3,9 +3,9 @@
 ## 1. Security Architecture Principles
 
 AIPOS Password Manager is engineered around three core security tenets:
-1. **Zero-Trust Local-First**: 100% offline data retention. No external server, no analytics, no cloud telemetry, and zero network permissions (`android.permission.INTERNET` is omitted).
-2. **Hardware-Backed Cryptography**: All vault entries stored on device are encrypted with keys backed by the hardware **Android Keystore** (TEE/SE when available).
-3. **Defense in Depth**: Master password hashing with PBKDF2 (120,000 iterations), auto-clearing clipboards, biometric authentication (`BIOMETRIC_STRONG`), and portable backup encryption.
+1. **Zero-Trust Local-First**: 100% offline data retention. No external servers, no analytics, no telemetry, and zero network or storage permissions (`INTERNET`, `BLUETOOTH`, and external storage permissions are all omitted from the merged release manifest).
+2. **Hardware-Backed Cryptography**: All vault secrets stored on device—passwords, API keys, 2FA TOTP secrets, Passkey private keys, and entry notes—are encrypted individually with keys backed by the hardware **Android Keystore** (TEE / StrongBox when available).
+3. **Defense in Depth**: 210,000-iteration PBKDF2 authentication hashing, persisted brute-force exponential backoff, zero-plaintext ephemeral HMAC audit caching, hardware `BIOMETRIC_STRONG` verification, Local Key File unlock, `FLAG_SECURE` true-black screen privacy, overlay/tapjacking protection, incognito keyboard flags, auto-clearing sensitive clipboards, and portable encrypted backups.
 
 ---
 
@@ -13,11 +13,15 @@ AIPOS Password Manager is engineered around three core security tenets:
 
 | Security Domain | Algorithm / Parameter | Implementation Details |
 |---|---|---|
-| **Vault Encryption at Rest** | AES-256-GCM | 256-bit key stored in `AndroidKeyStore`. 12-byte IV generated randomly per payload. 128-bit authentication tag. |
-| **Master Password Hashing** | PBKDF2WithHmacSHA256 | 120,000 iterations + 32-byte cryptographically secure random salt (`SecureRandom`). |
-| **Backup Encryption** | PBKDF2 + AES-256-GCM | 210,000 iterations for backup key derivation using user backup password (backward-compatible with legacy 100,000-iteration backups). Allows cross-device restoration without hardware key dependency. |
-| **Metadata Security** | EncryptedSharedPreferences | Keys encrypted using `AES256_SIV`, values using `AES256_GCM`. Stores master salt and hashed verification tokens. |
-| **Biometric Authentication** | AndroidX Biometric API | Enforces `BIOMETRIC_STRONG` (hardware fingerprint / 3D face recognition). |
+| **Vault Encryption at Rest** | AES-256-GCM | 256-bit key stored in `AndroidKeyStore` (`aipos_master_key`). 12-byte random IV per field/entry, 128-bit authentication tag. Protects passwords, API keys, TOTP secrets, Passkey private keys, and Password/API Key notes (Room schema v8). |
+| **Master Password & Recovery Key Hashing** | PBKDF2WithHmacSHA256 | **210,000 iterations** + 32-byte cryptographically secure random salt (`SecureRandom`) with constant-time comparison (`MessageDigest.isEqual`). Legacy 120,000-iteration verifiers are transparently upgraded to 210,000 iterations upon successful unlock or recovery. |
+| **Local Key File Unlock** | Streaming SHA-256 → PBKDF2WithHmacSHA256 | Exact raw bytes of the selected file (no trimming or Unicode/newline normalization) are streamed into SHA-256, then stretched with 210,000-iteration PBKDF2 + 32-byte random salt and stored in `EncryptedSharedPreferences`. Generated key files contain 512 bits of CSPRNG entropy encoded as 86 printable URL-safe Base64 UTF-8 characters (no BOM, no trailing newline) saved as extensionless `aipos`. |
+| **Brute-Force Lockout** | Persisted Exponential Backoff | Failed Master Password and Key File unlock attempts persist in `EncryptedSharedPreferences` across app restarts and device reboots (`5s` → `10s` → `20s` → `40s` → `80s` cap). |
+| **Audit Cache Memory Hygiene** | Ephemeral HMAC-SHA256 | `SessionAuditCache` caches only boolean breach verdicts and HMAC-SHA256 reuse fingerprints keyed under a random 256-bit ephemeral session key—never plaintext secrets. Wiped and key-rotated on `onStop()`, manual lock, auto-lock, and imports/restores. |
+| **Portable Backup Encryption (v8)** | PBKDF2WithHmacSHA256 + AES-256-GCM | **210,000 iterations** for backup key derivation using the user's chosen backup password (or verified Master Password via single-entry mode), backward-compatible with legacy 100,000-iteration backups. Decoupled from hardware Keystore keys for cross-device restoration. |
+| **Offline Passkeys (WebAuthn / FIDO2)** | ES256 (ECDSA P-256 / `secp256r1`) | Local keypair generation (`SHA256withECDSA`), COSE/CBOR attestation & assertion signing, AAGUID `6169706f-732d-706d-4a10-8f3c52e79b01`, private keys encrypted at rest via `CryptoManager`, strict `CredentialManager` caller & `rpId` verification. |
+| **Metadata & Preferences** | `EncryptedSharedPreferences` | Keys encrypted using `AES256_SIV`, values using `AES256_GCM`. Stores auth salts, verifier hashes, lockout state, and security toggles. |
+| **Biometric Authentication** | AndroidX Biometric API | Enforces `BIOMETRIC_STRONG` (hardware fingerprint or Class 3 / 3D face unlock). |
 
 ---
 
@@ -31,58 +35,62 @@ sequenceDiagram
     participant VM as PasswordViewModel
     participant CM as CryptoManager
     participant KS as Android Keystore
-    participant DB as Room SQLite DB
+    participant DB as Room SQLite DB (v8)
 
-    Note over User, DB: Encryption Flow (Saving a Credential)
-    User->>UI: Enter title, username, password ("secret123")
-    UI->>VM: savePassword(title, username, plaintextPassword)
-    VM->>CM: encrypt("secret123")
+    Note over User, DB: Encryption Flow (Saving a Credential & Note)
+    User->>UI: Enter title, username, password, notes
+    UI->>VM: savePassword(title, username, plaintextPassword, plaintextNotes)
+    VM->>CM: encrypt(plaintextPassword) & encrypt(plaintextNotes)
     CM->>KS: Request AES-256 SecretKey ("aipos_master_key")
-    KS-->>CM: Return Key Handle
-    CM->>CM: Cipher.getInstance("AES/GCM/NoPadding")
-    CM->>CM: Generate 12-byte IV + Encrypt payload
-    CM-->>VM: Return Pair(Base64 Ciphertext, Base64 IV)
-    VM->>DB: Insert PasswordEntry(encryptedPassword, iv)
-    DB-->>UI: Emission flow updated
+    KS-->>CM: Return Hardware Key Handle
+    CM->>CM: Cipher.getInstance("AES/GCM/NoPadding") + 12-byte IV per field
+    CM-->>VM: Return Pair(Base64 Ciphertext, Base64 IV) per field
+    VM->>DB: Insert PasswordEntry(encryptedPassword, iv, encryptedNotes, notesIv)
+    DB-->>UI: Reactive Flow updated (lists show neutral "Encrypted note" preview)
 
     Note over User, DB: Decryption Flow (Viewing Credential)
     User->>UI: Select item detail page
     UI->>VM: getPasswordById(id)
     VM->>DB: Query PasswordEntry
-    DB-->>VM: Return PasswordEntry(encryptedPassword, iv)
-    VM->>CM: decrypt(encryptedPassword, iv)
+    DB-->>VM: Return PasswordEntry(encryptedPassword, iv, encryptedNotes, notesIv)
+    VM->>CM: decrypt(encryptedPassword, iv) & decrypt(encryptedNotes, notesIv)
     CM->>KS: Retrieve SecretKey
-    CM->>CM: Init Cipher DECRYPT_MODE with IV
-    CM-->>VM: Return Plaintext ("secret123")
-    VM-->>UI: Display plaintext / copy to clipboard
+    CM->>CM: Init Cipher DECRYPT_MODE with per-field IV
+    CM-->>VM: Return Decrypted Fields
+    VM-->>UI: Display in Detail Screen / copy via ClipboardHelper
 ```
 
 ---
 
 ## 4. Threat Model & Mitigations
 
-### 4.1 Threat: Device Loss or Physical Access
-- **Mitigation**: Database payload is encrypted with AES-256-GCM. Unlocking requires either the user's master password (derived via 120,000 PBKDF2 iterations) or strong biometric verification (`BIOMETRIC_STRONG`).
-- **Auto-Lock Hardening**: Inactivity timer automatically locks the application when backgrounded. Background timestamps are tracked statically to prevent bypass across activity recreation. Configuration changes (screen rotation, device folding) are guarded, and external activity suppression seamlessly protects file picker and permission interactions.
+### 4.1 Threat: Device Loss, Brute Force, or Unauthorized Physical Access
+- **Encryption & KDF**: Passwords, API keys, TOTP secrets, Passkey private keys, and entry notes are encrypted individually with hardware-backed AES-256-GCM. Unlocking requires the Master Password (210,000 PBKDF2 iterations), `BIOMETRIC_STRONG`, or an enrolled Local Key File.
+- **Persisted Lockout**: Failed unlock attempts enforce exponential backoff (`5s`–`80s`) persisted in `EncryptedSharedPreferences`, defeating force-stop / reboot lockout bypasses.
+- **Auto-Lock & 1-Tap Manual Lock**: Users can lock immediately via the Home top-bar Lock button or rely on configurable monotonic inactivity timers (`Immediately`, `1m`, `5m`, `10m`, `Never`). Static background timestamp tracking resists configuration-change bypasses, while scoped external-activity suppression keeps SAF file pickers and biometric/permission dialogs uninterrupted.
+- **Keystore Portability Scope**: Because the on-device AES-256 key is hardware-bound to Android Keystore (TEE/StrongBox), **Master Password and Emergency Recovery Key** recover a lost Local Key File *on the same device*, whereas **Encrypted Backups (`.bin`)** are the recovery path for a lost phone, new device, or factory reset.
 
-### 4.2 Threat: Memory Inspection & Clipboard Snooping
-- **Mitigation**: `ClipboardHelper` schedules an automatic clipboard clear 30 seconds after copying credentials. Sequential copies cancel and reschedule prior clear timers to prevent race conditions.
+### 4.2 Threat: Keyloggers & Keyboard Personalization Leaks
+- **Local Key File Unlock**: Allows unlocking the vault, Autofill sheets, and Passkey prompts via Android's Storage Access Framework document picker with zero keyboard typing and zero broad storage permissions. Generated `aipos` files carry no recognizable `.key`/`.kdbx` extension, and the non-lockout **Verify Key File** diagnostic tool verifies regenerated/backed-up files without risking brute-force lockout.
+- **Incognito Keyboard (`IME_FLAG_NO_PERSONALIZED_LEARNING`)**: Applied across text inputs alongside `KeyboardType.Password` and disabled autocorrect on secret fields so keyboards (such as HeliBoard and AOSP Keyboard) never learn or suggest vault secrets.
+- **Zero Plaintext in Saved Instance State**: Sensitive fields are never serialized into Android `savedInstanceState` bundles.
 
-### 4.3 Threat: Weak Master Passwords & Breached Credentials
-- **Mitigation**: Real-time offline evaluation against a local breached password dataset (`PasswordBreachChecker`). Prompts users when master passwords or entry credentials match known compromised lists.
+### 4.3 Threat: Memory Inspection & Clipboard Snooping
+- **Zero-Plaintext Audit Cache (`SessionAuditCache`)**: Vault health audits evaluate breached passwords at the byte level (`PasswordBreachChecker`) and store only boolean breach flags plus ephemeral HMAC-SHA256 reuse fingerprints under a random 256-bit per-session key—never retaining decrypted plaintext passwords in RAM. The cache is wiped and its HMAC key rotated on `onStop()`, lock, and restore/import.
+- **Sensitive Auto-Clearing Clipboard**: `ClipboardHelper` marks copied secrets with `ClipDescription.EXTRA_IS_SENSITIVE` (Android 13+) to hide OS clipboard previews, auto-clears standard credentials after **30 seconds**, and auto-clears copied 2FA TOTP codes after **60 seconds** (accounting for TOTP window rollover). Sequential copies cancel and reschedule prior clear timers cleanly.
 
-### 4.4 Threat: Screen Scraping, Surveillance & Screenshot Malware
-- **Mitigation**: The app leverages Android's `WindowManager.LayoutParams.FLAG_SECURE` to block screenshots, screen recording tools, and prevent the app window from being rendered in plain text inside the OS Recent Apps overview / task switcher.
-- **Granular User Control**: Users can adjust this setting under *Settings > Security > Screen Privacy*, with the default strictly set to enabled for maximum privacy.
+### 4.4 Threat: Screen Scraping, Recent Apps Exposure & Tapjacking Overlays
+- **Screen Privacy (`FLAG_SECURE`) & True-Black Recent Apps**: Enabled by default via `WindowSecurityHelper`. Applies `FLAG_SECURE`, sets a true-black (`#000000`) window background and `ActivityManager.TaskDescription` (primary + background colors), and uses a dark window theme with transparent system bars so Recent Apps renders a solid black privacy card instead of cached UI or a white frame.
+- **Overlay & Tapjacking Protection**: Declares `android.permission.HIDE_OVERLAY_WINDOWS` (hiding non-system overlay windows on Android 12+ / API 31+) and enforces `filterTouchesWhenObscured = true` on root content views across `MainActivity`, `AutofillAuthActivity`, `AutofillSaveActivity`, and `PasskeyAuthActivity` to drop obscured tap events.
 
-### 4.5 Threat: Malicious App Phishing & Unauthorized Autofill Interception
-- **Mitigation**: The `AiposAutofillService` NEVER returns plaintext decrypted credentials in initial `FillResponse` datasets.
-- **Authenticated Datasets**: Every autofill suggestion attaches an `IntentSender` targeting `AutofillAuthActivity`. The Android OS only receives decrypted credentials after the user explicitly authorizes the fill action via `BIOMETRIC_STRONG` (fingerprint/face) or the Master Password.
-- **Domain & Package Validation**: Credentials are only suggested when the calling app's package name or the browser's web domain positively matches verified vault entries.
+### 4.5 Threat: Malicious App Phishing & Unauthorized Autofill / Passkey Interception
+- **Authenticated Autofill Datasets**: `AiposAutofillService` never returns plaintext decrypted credentials in unauthenticated `FillResponse` datasets. Every suggestion requires biometric, Master Password, or Local Key File authentication via `AutofillAuthActivity` (or a strictly domain-scoped **45-second** 2-step session grace cache in `AutofillSessionCache` that auto-expires and clears on lock).
+- **Self-Package Exclusion & Save Prompt Controls**: `AiposAutofillService` unconditionally excludes `com.aipos.aipospm` so internal dialogs (such as Backup Export) never trigger Autofill fill/save prompts. Users can also silence Save prompts per site/app via **Save Prompt Exceptions**.
+- **Strict Passkey Verification**: `AiposCredentialProviderService` and `PasskeyAuthActivity` verify the calling app's package/signing certificate digest (for privileged browsers and native apps) and strictly validate WebAuthn `rpId` ownership before signing assertions or creating credentials.
 
-### 4.6 Threat: In-Memory Plaintext Retention & Decryption Cache Exposure
-- **Mitigation**: The in-memory session decryption cache (`ConcurrentHashMap<String, String>`) exists strictly in volatile RAM within `PasswordViewModel` to accelerate recurring vault health audits and UI list lookups during an active authenticated session without repeated hardware Keystore round-trips.
-- **Zero Disk Persistence**: The cache is purely transient and is never serialized, logged, or written to SQLite or SharedPreferences.
-- **Immediate Lifecycle Flushing**: Whenever the application is locked (via manual lock action, biometric auto-lock timeout, or app lifecycle transition to background), `passwordViewModel.clearDecryptionCache()` is invoked immediately in `MainActivity.kt` before the screen lock overlay is mounted, clearing all cached plaintexts from memory.
+### 4.6 Threat: Plaintext Leftovers After Migration
+- **Post-Import Cleanup Prompt**: Immediately after importing an unencrypted Bitwarden JSON or CSV export, AIPOS prompts the user with 1-tap SAF deletion of the source file (when supported by the provider) or reminds them to delete the plaintext export manually.
+- **Safe File Truncation on Export**: Key file and encrypted backup writes open SAF streams in `"wt"` (write + truncate) mode so overwriting an existing file never leaves trailing bytes behind.
 
-
+### 4.7 Threat: Weak Master Passwords, Breached & Reused Credentials
+- **Offline Breach & Reuse Auditing**: `PasswordBreachChecker` evaluates passwords 100% offline against a bundled dataset of weak/breached passwords, while single-pass HMAC fingerprinting identifies reused passwords across entries. Blank passwords and non-weak 4–5 digit PINs are excluded from false-positive compromise flags, and users can mark intentional exceptions with per-entry **Ignore security warnings**.

@@ -2,10 +2,10 @@
 
 ## 1. Development Prerequisites
 
-- **IDE**: Android Studio Koala / Ladybug or newer
-- **JDK**: JDK 17 or JDK 21 (Gradle toolchain compatible via `gradle.properties`)
-- **Android SDK**: SDK 35 (Min SDK 26)
-- **Kotlin**: 2.x
+- **IDE**: Android Studio Narwhal / Otter or newer (AGP 9.5.x)
+- **JDK**: OpenJDK 21 LTS (`JAVA_HOME` set to JDK 21)
+- **Android SDK**: `compileSdk = 37`, `targetSdk = 36`, `minSdk = 24` (Autofill requires API 26+; Passkeys require API 34+)
+- **Kotlin**: 2.2.x (K2 compiler) + KSP
 - **Build System**: Gradle with Kotlin DSL (`build.gradle.kts`)
 
 ---
@@ -15,24 +15,29 @@
 ```
 AIPOSPasswordManager/
 ├── app/
+│   ├── schemas/com.aipos.aipospm.data.AppDatabase/  # Exported Room schemas (1.json → 8.json)
 │   ├── src/
 │   │   ├── main/
 │   │   │   ├── java/com/aipos/aipospm/
-│   │   │   │   ├── data/             # Room DB (v6), Entities, DAOs, CategoryPresets, VaultPreferencesManager
-│   │   │   │   ├── security/         # Keystore, PBKDF2, Backup, Breach Checker, Clipboard, QrCodeAnalyzer
+│   │   │   │   ├── autofill/         # AiposAutofillService, Parser, Matcher, SessionCache, Auth & Save Activities
+│   │   │   │   ├── data/             # Room DB (v8), Entities, DAOs, Migrations 1→8, CategoryPresets, VaultPreferencesManager
+│   │   │   │   ├── navigation/       # NavGraph, Routes & opaque shared-axis transitions
+│   │   │   │   ├── passkey/          # AiposCredentialProviderService, PasskeyAuthActivity, WebAuthnCrypto (API 34+)
+│   │   │   │   ├── security/         # CryptoManager, MasterPasswordManager, KeyFileCrypto, SessionAuditCache, WindowSecurityHelper, BackupManager, BreachChecker, Clipboard, TOTP, QR
 │   │   │   │   ├── ui/
-│   │   │   │   │   ├── components/   # Shared UI (IconPickerBottomSheet, VaultIconRegistry, SortBottomSheet, VaultSectionHeader)
-│   │   │   │   │   ├── navigation/   # NavHost & Destinations
-│   │   │   │   │   ├── screens/      # HomeScreen, PasswordList, ApiKeyList, CategoryManagerScreen, TrashScreen, AddEditPasswordScreen
-│   │   │   │   │   ├── theme/        # Color.kt, Theme.kt, Type.kt
-│   │   │   │   │   └── viewmodels/   # PasswordViewModel, ApiKeyViewModel, CategoryViewModel, PasswordGeneratorViewModel
-│   │   │   │   └── MainActivity.kt   # Entry Point Activity & Lifecycle Decryption Cache Flusher
-│   │   │   ├── res/                  # Android Resources (Icons, Colors, Strings)
-│   │   │   └── AndroidManifest.xml   # Manifest (No INTERNET permission)
-│   │   └── test/                     # Unit Tests (Presets, Performance, Cryptography, Custom Icons, Recovery Keys)
+│   │   │   │   │   ├── components/   # IconPicker, SortBottomSheet, WhatsNewBottomSheet, SetBackupPasswordDialog, SettingsSecurityDialogs, etc.
+│   │   │   │   │   ├── screens/      # Home, PasswordList, ApiKeyList, Passkeys, CategoryManager, Trash, Settings, Auth, Setup, Generator
+│   │   │   │   │   ├── theme/        # Material 3 / Material You Color, Theme & Typography tokens
+│   │   │   │   │   └── viewmodels/   # PasswordViewModel, ApiKeyViewModel, PasskeyViewModel, CategoryViewModel, AuthViewModel, GeneratorViewModel
+│   │   │   │   └── MainActivity.kt   # Entry Point, WindowSecurityHelper, Biometric/KeyFile Host & Cache Flusher
+│   │   │   ├── res/                  # Material 3 Themes (day + night true-black), Icons, Strings, Autofill/Passkey XML
+│   │   │   └── AndroidManifest.xml   # 100% Offline Manifest (Zero INTERNET, BLUETOOTH, or Storage permissions)
+│   │   └── test/                     # 27 JVM Unit Test Suites (166+ tests)
+│   ├── proguard-rules.pro            # R8 rules (-dontobfuscate + explicit Gson @SerializedName/-keep rules)
 │   └── build.gradle.kts              # App Build Configuration
 ├── docs/                             # Full Documentation Suite
-├── build.gradle.kts                  # Root Build Script
+├── fastlane/metadata/android/en-US/  # F-Droid Store Metadata & Screenshots
+├── ReleaseNotes.md                   # User-facing Release History
 └── README.md                         # Project Overview & Quickstart
 ```
 
@@ -40,28 +45,44 @@ AIPOSPasswordManager/
 
 ## 3. Building & Testing Commands
 
-### 3.1 Unit Testing
-Run all JVM unit tests:
+### 3.1 Unit Tests & Lint
+Run all JVM unit tests and Android Lint:
 ```bash
-./gradlew test
+./gradlew testDebugUnitTest lintDebug --no-daemon --console=plain
 ```
-Core test suites:
-- `RecoveryKeyVerificationTest`: Validates prefix-agnostic emergency recovery key verification, whitespace/hyphen stripping, and case-insensitivity.
-- `BackupNullSafetyTest`: Validates backup backward and forward compatibility, version parsing, and fallback defaults.
-- `CategoryPresetsAndPerformanceTest`: Validates preset integrity, default seeding, heuristic category suggester, and decryption cache write-through/clearing.
-- `CustomIconSupportTest`: Validates `VaultIconRegistry` mapping, icon search queries, and fallback behavior.
-- `VaultSortingAndCategoryTest`: Validates multi-criteria sorting, favorites-on-top partitioning, and atomic custom reordering.
-- `ExternalActivityAutoLockSuppressionTest`: Validates external activity auto-lock suppression consumption, timeout windows, and static background timestamp management.
 
-### 3.2 Building Debug APK
-Compile and package the debug APK:
+Key unit test suites in `app/src/test/java/com/aipos/aipospm/`:
+- `AutofillStructureParserTest`, `AutofillMatcherTest`, `AutofillAndDragFixesTest`, `AutofillSessionAndSettingsBackupTest`, `PendingAutofillSaveStoreTest`: Autofill form parsing (including 2-step logins & GeckoView 6-box split TOTP), domain matching, 45s grace cache, self-package exclusion, Save Prompt Exceptions validation, and v8 settings backup.
+- `KeyFileCryptoTest`: Raw-byte streaming SHA-256 hashing, 86-char Base64url 512-bit generator, and non-lockout `Verify Key File` diagnostics (valid, BOM/newline drift, wrong file, empty).
+- `StableSecurityHardeningTest`, `SecurityHardeningTest`, `SecurityAndBugFixesTest`: 210k PBKDF2 auto-upgrade, persisted brute-force lockout, `SessionAuditCache` zero-plaintext HMAC behavior, encrypted notes, and byte-level breach checking.
+- `WebAuthnPasskeyTest`: Offline ES256 (P-256) keypair generation, CBOR/COSE encoding, attestation/assertion signing, and `rpId` checks.
+- `BackupNullSafetyTest`, `VaultImportTest`, `CsvParserTest`, `CsvImportMapperTest`: Portable encrypted v8 backups, Bitwarden JSON (logins + `fido2Credentials` passkeys), and multi-language CSV imports.
+- `NotesAndPinAuditTest`, `ReusedPasswordDetectorTest`, `RecoveryKeyVerificationTest`, `TotpHelperTest`, `OtpAuthParserTest`, `ClipboardHelperTest`, `TrashSoftDeleteTest`, `CategoryPresetsAndPerformanceTest`, `CustomIconSupportTest`, `VaultSortingAndCategoryTest`, `ExternalActivityAutoLockSuppressionTest`, `UiThemeTokenTest`.
+
+### 3.2 Building Debug & Release APKs
+> **Important (KSP Schema Export):** Always run `testDebugUnitTest` and `assembleRelease` **sequentially** (never in the same Gradle invocation), so `kspDebugKotlin` and `kspReleaseKotlin` never write `app/schemas/.../8.json` concurrently.
+
 ```bash
+# Build debug APK
 ./gradlew assembleDebug
-```
-Output APK location: `app/build/outputs/apk/debug/app-debug.apk`
 
-### 3.3 Installing on Device / Emulator
-Deploy to an attached USB device or emulator:
+# Clean sequential release build (runs lintVitalRelease + R8 shrinking)
+./gradlew clean
+./gradlew testDebugUnitTest lintDebug --no-daemon --console=plain
+./gradlew assembleRelease --no-daemon --console=plain
+```
+
+Output locations:
+- Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
+- Release APK: `app/build/outputs/apk/release/app-release-unsigned.apk` (~2.8 MB)
+
+### 3.3 Release Verification Checklist
+Before tagging any release or pre-release:
+1. Verify `app/schemas/com.aipos.aipospm.data.AppDatabase/8.json` is valid JSON.
+2. Inspect `app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml` to confirm **zero** `INTERNET`, `BLUETOOTH`, or storage permissions (`USE_BIOMETRIC`, `CAMERA`, `HIDE_OVERLAY_WINDOWS`, `USE_FINGERPRINT`, and `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` only).
+3. Keep `-dontobfuscate` and explicit Gson `-keep` rules intact in `app/proguard-rules.pro` for F-Droid stack readability and backup schema safety.
+
+### 3.4 Installing on Device / Emulator
 ```bash
 ./gradlew installDebug
 ```
@@ -70,22 +91,21 @@ Deploy to an attached USB device or emulator:
 
 ## 4. UI Design System Guidelines
 
-- **Theme System**: Material 3 (Material You) with custom Obsidian Dark (`#0B0F19`) and Luminous Teal (`#2DD4BF`) palette.
-- **Card Surfaces**: Cards placed inside swipeable containers (`SwipeToDismissBox`) MUST use 100% solid, opaque container colors (`surfaceContainerLow`) to prevent underlying swipe background icons from bleeding through.
-- **Left Accent Bars**: Vertical accent strips on credential cards use `Row(modifier = Modifier.height(IntrinsicSize.Min))` and `.fillMaxHeight()` to span top-to-bottom along the left card edge cleanly.
-- **Micro-Interactions**: Use the custom `.bounceClick(onClick)` modifier to apply spring scale animations on pressable elements.
-- **Scaffold Snackbar Handling**: Always connect `Scaffold`'s `snackbarHost = { SnackbarHost(hostState) }` slot to ensure floating action buttons (`+`) are automatically lifted above snackbar toasts.
-- **Vault Section Headers & Sorting**: `VaultSectionHeader` provides glassmorphic section separation with count badges for favorites and regular vault items. Reordering controls must respect search/category filter states and favorites boundaries to preserve vault data integrity.
-- **Batch Reordering Transactions**: Always wrap list reordering operations inside `db.withTransaction` to prevent intermediate state emissions or race conditions in reactive `Flow` collectors.
-- **Custom Icon Architecture**: Utilize `VaultIconRegistry` for resolving custom icon names into Material Vector drawables. All credential entries must gracefully fall back to initial letters when no icon is assigned or if an unknown icon name is encountered.
-- **Decoupled Vault Audit & In-Memory Cache**: Keep the credential listing pipeline decoupled from asynchronous cryptographic audits so that lists stream in less than 15 milliseconds. Hardware Keystore plaintexts must be stored in the session decryption cache only during an unlocked session and strictly cleared on lock.
+- **Material 3 / Material You**: Supports **System / Light / Dark** theme modes plus Android 12+ **Dynamic Color** wallpaper accents, with WCAG-AA semantic/category badge contrast and adaptive tablet/foldable centered layouts.
+- **Solid Card Surfaces**: Cards inside swipeable containers (`SwipeToDismissBox`) must use 100% opaque containers (`surfaceContainerLow`) so swipe background icons never bleed through resting cards. Swipe-to-delete is disabled by default and gated by `VaultPreferencesManager`.
+- **Flicker-Free Navigation**: `NavHost` must stay wrapped in an opaque `Surface(color = MaterialTheme.colorScheme.background)` with shared-axis transitions honoring system reduced-motion settings.
+- **Scrollable Modal Sheets**: Long-form sheets such as `WhatsNewBottomSheet` set `sheetGesturesEnabled = false` and `dragHandle = null` with an explicit top-right Close `X` and bottom CTA so reading/scrolling never accidentally dismisses the sheet.
+- **Incognito Keyboard & Edge-to-Edge IME**: Apply `IME_FLAG_NO_PERSONALIZED_LEARNING` across inputs (with `KeyboardType.Password` and disabled autocorrect on secret fields) and `imePadding()` / scrollable containers so forms stay clear of the soft keyboard.
+- **Scaffold Snackbar Handling**: Connect `Scaffold`'s `snackbarHost = { SnackbarHost(hostState) }` so FABs automatically lift above Undo snackbars.
 
 ---
 
-## 5. Architecture & Component Contracts
+## 5. Architecture & Security Contracts
 
-- **Inline Password Generation**: Use `PasswordGeneratorViewModel.Companion.generate(options)` for pure, stateless password generation in forms without holding ViewModel instances or creating side effects.
-- **Navigation State Return**: Screens returning data back to callers (e.g. `PasswordGeneratorScreen` returning a chosen password to `AddEditPasswordScreen`) set the value via `navController.previousBackStackEntry?.savedStateHandle?.set("generated_password", password)` and pop the back stack.
-- **CameraX 2FA Row Stride Safety**: Camera sensors can return Y-plane buffers with row strides larger than the sensor pixel width (`rowStride > width`). `QrCodeAnalyzer` strips the padding bytes into a compact 1D array before passing to ZXing's `PlanarYUVLuminanceSource`, and dispatches barcode results directly to the UI thread via `Handler(Looper.getMainLooper())`.
-- **Android 14+ Broadcast Security**: Internal system broadcast receivers (e.g. `Intent.ACTION_SCREEN_OFF`) must always be registered with `ContextCompat.RECEIVER_NOT_EXPORTED` to prevent spoofing from third-party applications.
-
+- **Zero-Plaintext Audit Cache**: Never cache decrypted plaintext passwords across audit sweeps. Use `SessionAuditCache` (ephemeral 256-bit HMAC-SHA256) and flush/rotate it on `onStop()`, lock, and backup/import restores.
+- **Encrypted Notes at Rest**: Always encrypt Password and API Key notes individually via `CryptoManager` (`encryptedNotes` + `notesIv`) and show only neutral `"Encrypted note"` previews in vault lists.
+- **Window & Overlay Hardening**: Route all security-sensitive activities (`MainActivity`, `AutofillAuthActivity`, `AutofillSaveActivity`, `PasskeyAuthActivity`) through `WindowSecurityHelper` (`FLAG_SECURE`, `#000000` `TaskDescription` primary + background colors, `HIDE_OVERLAY_WINDOWS`, and `filterTouchesWhenObscured = true`).
+- **Safe File Truncation**: Open SAF output streams for key files and encrypted backups with `"wt"` mode so overwriting existing files leaves no trailing bytes.
+- **Off-Main IPC & Atomic Reordering**: Run system Binder IPC checks (e.g. `AutofillManager`, `CredentialManager` status) on `Dispatchers.IO`, and wrap batch custom-order updates in `db.withTransaction`.
+- **Android 14+ Broadcast & Receiver Isolation**: Register internal broadcast receivers (e.g. `Intent.ACTION_SCREEN_OFF`) with `ContextCompat.RECEIVER_NOT_EXPORTED`.
+- **CameraX 2FA Row Stride Safety**: Strip Y-plane row-stride padding in `QrCodeAnalyzer` before constructing ZXing `PlanarYUVLuminanceSource`, and dispatch scan results on the main looper.

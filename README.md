@@ -36,7 +36,7 @@
     <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Version" /></a>
     <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-SDK%2036%2F37-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android SDK" /></a>
     <a href="https://github.com/gininaba/AIPOSPasswordManager/releases"><img src="https://img.shields.io/badge/Stable-v1.6.1-blue?style=flat-square" alt="Latest Stable Release" /></a>
-    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.7.0-beta.7"><img src="https://img.shields.io/badge/Beta-v1.7.0--beta.7-6366F1?style=flat-square" alt="Latest Beta Pre-Release" /></a>
+    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.7.0-rc.1"><img src="https://img.shields.io/badge/Pre--Release-v1.7.0--rc.1-6366F1?style=flat-square" alt="Latest Pre-Release" /></a>
     <a href="https://f-droid.org/packages/com.aipos.aipospm/"><img src="https://img.shields.io/f-droid/v/com.aipos.aipospm?style=flat-square&logo=f-droid&logoColor=white" alt="F-Droid" /></a>
     <a href="https://github.com/gininaba/AIPOSPasswordManager"><img src="https://img.shields.io/badge/Network-100%25%20Offline-success?style=flat-square" alt="100% Offline" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-orange?style=flat-square" alt="License" /></a>
@@ -85,9 +85,9 @@
   * **Credential Detail Category Badges**: Live category folder badges displayed directly on both Password and API Key detail views.
   * **Android 14+ Security Hardening**: Broadcast receivers registered with explicit `RECEIVER_NOT_EXPORTED` flags for strict inter-app isolation.
   * **CameraX Row Stride Fix**: Robust byte extraction in 2FA QR code scanner handles non-standard camera sensor row paddings.
-* **Instant Vault Startup & Session Decryption Cache**:
+* **Instant Vault Startup & Zero-Plaintext Audit Cache**:
   * **Decoupled Fast-Path Pipeline**: Separates the initial password list flow from asynchronous cryptographic audits. Large vaults (200+ passwords) render in less than 15 milliseconds upon unlocking.
-  * **Session Decryption Cache**: Thread-safe in-memory cache reuses decrypted values during audit passes to avoid repeated Keystore hardware overhead, automatically flushed from memory when the vault locks or the session expires.
+  * **Ephemeral HMAC Audit Cache (`SessionAuditCache`)**: Thread-safe in-memory audit cache keyed under a random 256-bit per-session HMAC-SHA256 key eliminates repeated Keystore round-trips without retaining plaintext passwords in RAM, and is immediately wiped and rotated on `onStop()` or lock.
 * **Category Folder Presets & Smart 1-Tap Suggestions**:
   * **Out-of-the-Box Presets**: Automatically provisions curated folder presets for Passwords (Email & Accounts, Social Media, Financial & Banking, Work & Productivity, Entertainment & Media, Shopping & E-Commerce, Developer & Cloud) and API Keys (AI & Chatbots, Coding & Developer, Cloud Infrastructure, Payment Gateways, Communication & SMS, Analytics & Monitoring) so vaults never start with an empty category list.
   * **Preset Restoration Tool**: Dedicated "Load Presets" action in Category Manager restores missing defaults on demand without altering existing custom categories.
@@ -156,61 +156,63 @@ Comprehensive technical, security, and usage documentation is available in the `
 
 ## Architecture
 
-The application is built on modern Android development practices using **Jetpack Compose (Material 3 / Material You)**, **Room Database (v7)**, and a **Model-View-ViewModel (MVVM)** architecture pattern.
+The application is built on modern Android development practices using **Jetpack Compose (Material 3 / Material You)**, **Room Database (v8)**, and a **Model-View-ViewModel (MVVM)** architecture pattern.
 
 ```mermaid
 graph TB
     subgraph UI_Layer["UI Layer — Jetpack Compose + Material 3"]
-        MA["MainActivity — FLAG_SECURE & Cache Flusher"]
-        NAV["NavHost / NavGraph"]
-        HS["HomeScreen — Vault Health Dashboard"]
+        MA["MainActivity — WindowSecurityHelper & Cache Flusher"]
+        NAV["NavHost / NavGraph — Opaque Shared-Axis Transitions"]
+        HS["HomeScreen — Vault Health & 1-Tap Lock"]
         PLS["PasswordListScreen — Filters, Sort & Drag Reorder"]
         KLS["ApiKeyListScreen — Filters & Sort"]
         PKS["PasskeysScreen — Offline FIDO2 & AAGUID"]
         CMS["CategoryManagerScreen — Tabbed Hub & Presets"]
         TS["TrashScreen — Soft Delete & Recovery"]
-        PDS["PasswordDetailScreen — Live 2FA TOTP"]
-        AS["AuthScreen & SetupScreen"]
+        PDS["PasswordDetailScreen — Live 2FA TOTP & Encrypted Notes"]
+        AS["AuthScreen & SetupScreen — Biometric, Key File & First-Launch Restore"]
     end
 
     subgraph ViewModel_Layer["ViewModel Layer"]
         PVM["PasswordViewModel — Fast Filter, Audit, Backup & Cache"]
-        KVM["ApiKeyViewModel — Sort & Soft Deletes"]
+        KVM["ApiKeyViewModel — Sort, Encrypted Notes & Soft Deletes"]
         PKVM["PasskeyViewModel — Offline Passkeys & Trash"]
         CVM["CategoryViewModel — Type-Segregated & Presets"]
         GVM["PasswordGeneratorViewModel — Cryptographic Generator"]
-        AVM["AuthViewModel — Privacy, Lockout & Session"]
+        AVM["AuthViewModel — Privacy, Key File, Lockout & Session"]
     end
 
     subgraph Security_Layer["Security Layer"]
         CM["CryptoManager — AES-256-GCM"]
-        MPM["MasterPasswordManager — PBKDF2 & Persisted Lockout"]
-        BM["BackupManager — 210k PBKDF2 Portable Encryption"]
+        MPM["MasterPasswordManager — 210k PBKDF2, Key File & Persisted Lockout"]
+        KFC["KeyFileCrypto — Raw-Byte SHA-256 & 512-Bit Generator"]
+        BM["BackupManager — 210k PBKDF2 Portable v8 Encryption"]
         WAC["WebAuthnCrypto — ES256 P-256 & CBOR"]
-        PBC["PasswordBreachChecker — Offline Dataset"]
+        PBC["PasswordBreachChecker — Byte-Level Offline Dataset"]
         TH["TotpHelper — RFC 6238"]
-        CH["ClipboardHelper — Sensitive Auto-Clear"]
-        DC[("In-Memory Session Decryption Cache")]
+        CH["ClipboardHelper — Sensitive Auto-Clear (30s / 60s)"]
+        WSH["WindowSecurityHelper — FLAG_SECURE, True Black & Overlay Guard"]
+        SAC[("SessionAuditCache — Zero-Plaintext Ephemeral HMAC")]
     end
 
     subgraph Autofill_And_Passkey_Subsystems["Autofill & Credential Manager — Android 8.0+ / 14+"]
-        AAS["AiposAutofillService — Inline Chips, 2-Step & 6-Box 2FA"]
+        AAS["AiposAutofillService — Inline Chips, 2-Step, 6-Box 2FA & Self-Exclusion"]
         AAA["AutofillAuthActivity & AutofillSaveActivity"]
         ASC["AutofillSessionCache — 45s Domain-Scoped Grace"]
         ACPS["AiposCredentialProviderService — API 34+"]
         PAA["PasskeyAuthActivity — Strict Caller & rpId Verification"]
     end
 
-    subgraph Data_Layer["Data Layer — Room Database v7"]
-        DB[("AppDatabase — SQLite v7 with Migrations")]
-        PD["PasswordDao — Active, Trash & Order"]
-        AD["ApiKeyDao — Active, Trash & Order"]
+    subgraph Data_Layer["Data Layer — Room Database v8"]
+        DB[("AppDatabase — SQLite v8 with Migrations 1→8")]
+        PD["PasswordDao — Active, Encrypted Notes, Trash & Order"]
+        AD["ApiKeyDao — Active, Encrypted Notes, Trash & Order"]
         PKD["PasskeyDao — Passkeys & Sign Count"]
         CD["CategoryDao — Type-Segregated & Presets"]
-        VPM["VaultPreferencesManager — Theme, Sort & UX Prefs"]
+        VPM["VaultPreferencesManager — Theme, Sort & Save Exceptions"]
     end
 
-    MA --> NAV
+    MA --> NAV & WSH
     NAV --> HS & PLS & KLS & PKS & CMS & TS & PDS & AS
     HS & PLS & TS & PDS --> PVM
     KLS & TS --> KVM
@@ -218,16 +220,16 @@ graph TB
     CMS --> CVM
     AS --> AVM
 
-    AAS --> ASC & AAA & PD
-    AAA --> CM & MPM & PD
+    AAS --> ASC & AAA & PD & VPM
+    AAA --> CM & MPM & PD & VPM
     ACPS --> PAA & PKD & PD
     PAA --> WAC & CM & MPM & PKD & PD
 
     PVM & KVM & PKVM --> CM
-    PVM --> DC & BM & PBC & TH & CH
+    PVM --> SAC & BM & PBC & TH & CH
     PVM & KVM & CVM & PKVM --> PD & AD & CD & PKD
     PVM & KVM --> VPM
-    AVM --> MPM
+    AVM --> MPM & KFC
 
     PD & AD & CD & PKD --> DB
     CM -.-> KS["Android Keystore"]
@@ -239,7 +241,7 @@ graph TB
 
 * **Language**: Kotlin 2.2 (K2 compiler)
 * **UI**: Jetpack Compose with Material 3 / Material You and Navigation Compose
-* **Local Database**: Room 2.7.x with Kotlin Symbol Processing (KSP) and Schema v7
+* **Local Database**: Room 2.7.x with Kotlin Symbol Processing (KSP) and Schema v8
 * **System Integration**: Android Autofill Framework (`AutofillService`, API 26+) and Android 14+ Credential Manager (`CredentialProviderService`, API 34+)
 * **Hardware Cryptography**: Android Keystore (`AES/GCM/NoPadding`, 256-bit keys) and ECDSA P-256 (`SHA256withECDSA`) for offline WebAuthn Passkeys
 * **Security & Preferences**: Jetpack Security Crypto (`EncryptedSharedPreferences`)

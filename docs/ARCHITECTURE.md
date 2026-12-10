@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary
 
-**AIPOS Password Manager** (`com.aipos.aipospm`) is a 100% offline, local-first Android application designed with zero network dependencies (`INTERNET` permission is omitted in `AndroidManifest.xml`). It combines hardware-backed encryption via the **Android Keystore**, modern Jetpack Compose UI with Material 3 styling, and a clean **MVVM (Model-View-ViewModel)** architecture.
+**AIPOS Password Manager** (`com.aipos.aipospm`) is a 100% offline, local-first Android application designed with zero network or storage permissions (`INTERNET`, `BLUETOOTH`, and external storage permissions are omitted from `AndroidManifest.xml`). It combines hardware-backed encryption via the **Android Keystore**, Jetpack Compose UI with **Material 3 / Material You**, native **Android Autofill (API 26+)**, offline **Android 14+ WebAuthn/FIDO2 Passkeys (API 34+)**, and a clean **MVVM (Model-View-ViewModel)** architecture backed by **Room Database v8**.
 
 ---
 
@@ -11,80 +11,85 @@
 ```mermaid
 graph TB
     subgraph UI_Layer["UI Layer (Jetpack Compose + Material 3)"]
-        MA[MainActivity — FLAG_SECURE & Cache Flusher]
-        NAV[NavHost / NavGraph]
-        HS[HomeScreen — Vault Health Dashboard]
-        PLS[PasswordListScreen — Filters, Sort & Badges]
-        KLS[ApiKeyListScreen — Filters & Sort]
-        CMS[CategoryManagerScreen — Tabbed Management & Presets]
-        TS[TrashScreen — Soft Delete & Restore]
-        PDS[PasswordDetailScreen]
-        PGS[PasswordGeneratorScreen]
-        IPB[IconPickerBottomSheet — Curated Icon Selector]
-        VIR[VaultIconRegistry — Material Vector Mapping]
-        AS[AuthScreen]
+        MA["MainActivity — WindowSecurityHelper & Cache Flusher"]
+        NAV["NavHost / NavGraph — Opaque Shared-Axis Transitions"]
+        HS["HomeScreen — Vault Health & 1-Tap Manual Lock"]
+        PLS["PasswordListScreen — Filters, Sort & Drag Reorder"]
+        KLS["ApiKeyListScreen — Filters & Sort"]
+        PKS["PasskeysScreen — Offline FIDO2 & AAGUID Copy"]
+        CMS["CategoryManagerScreen — Tabbed Hub & Presets"]
+        TS["TrashScreen — Passwords, API Keys & Passkeys Recovery"]
+        PDS["PasswordDetailScreen — Live 2FA TOTP & Encrypted Notes"]
+        PGS["PasswordGeneratorScreen"]
+        SS["SettingsScreen & SettingsSecurityDialogs"]
+        WN["WhatsNewBottomSheet & ReleaseChangelogCatalog"]
+        AS["AuthScreen & SetupScreen — Biometric, Key File & First-Launch Restore"]
     end
 
     subgraph ViewModel_Layer["ViewModel Layer"]
-        PVM[PasswordViewModel — Fast Filter, Audit & Decryption Cache]
-        KVM[ApiKeyViewModel — Soft Deletes & Sort]
-        CVM[CategoryViewModel — Type-Segregated & Preset Engine]
-        AVM[AuthViewModel — Privacy & Session]
-        GVM[PasswordGeneratorViewModel]
+        PVM["PasswordViewModel — Fast Filter, Audit, Backup & Imports"]
+        KVM["ApiKeyViewModel — Sort, Encrypted Notes & Soft Deletes"]
+        PKVM["PasskeyViewModel — Offline Passkeys & Trash"]
+        CVM["CategoryViewModel — Type-Segregated & Preset Engine"]
+        AVM["AuthViewModel — Privacy, Key File, Lockout & Session"]
+        GVM["PasswordGeneratorViewModel"]
     end
 
     subgraph Security_Layer["Security Layer"]
-        CM[CryptoManager — AES-256-GCM]
-        MPM[MasterPasswordManager — PBKDF2 & Preferences]
-        BM[BackupManager — Portable Encryption]
-        PBC[PasswordBreachChecker — Offline Dataset]
-        TH[TotpHelper — RFC 6238 Generator]
-        CH[ClipboardHelper — Auto-Clear Scheduler]
-        DC[(In-Memory Session Decryption Cache)]
+        CM["CryptoManager — AES-256-GCM"]
+        MPM["MasterPasswordManager — 210k PBKDF2 & Persisted Lockout"]
+        KFC["KeyFileCrypto — Raw-Byte SHA-256 & 512-Bit Generator"]
+        BM["BackupManager — 210k PBKDF2 Portable v8 Backups"]
+        WAC["WebAuthnCrypto — ES256 P-256 & CBOR"]
+        PBC["PasswordBreachChecker — Byte-Level Offline Dataset"]
+        TH["TotpHelper — RFC 6238 Generator"]
+        CH["ClipboardHelper — Sensitive Auto-Clear (30s / 60s)"]
+        WSH["WindowSecurityHelper — FLAG_SECURE, True Black & Overlay Guard"]
+        SAC[("SessionAuditCache — Zero-Plaintext Ephemeral HMAC")]
     end
 
-    subgraph Autofill_Subsystem["Autofill Subsystem (Android 8.0+)"]
-        AAS[AiposAutofillService — AutofillService]
-        AAA[AutofillAuthActivity — Biometric/Password Auth]
-        AM[AutofillMatcher — Domain & App Matcher]
-        ASP[AutofillStructureParser — AssistStructure Heuristics]
+    subgraph Autofill_And_Passkey_Subsystems["Autofill & Credential Manager (API 26+ / 34+)"]
+        AAS["AiposAutofillService — Inline Chips, 2-Step, 6-Box 2FA & Self-Exclusion"]
+        AAA["AutofillAuthActivity & AutofillSaveActivity"]
+        ASC["AutofillSessionCache — 45s Domain-Scoped Grace"]
+        AM["AutofillMatcher & AutofillStructureParser"]
+        ACPS["AiposCredentialProviderService — API 34+"]
+        PAA["PasskeyAuthActivity — Strict Caller & rpId Verification"]
     end
 
-    subgraph Data_Layer["Data Layer (Room Database v6)"]
-        DB[(AppDatabase — SQLite v6 with Migration)]
-        PDAO[PasswordDao — Active, Trash & Order Queries]
-        KDAO[ApiKeyDao — Active, Trash & Order Queries]
-        CDAO[CategoryDao — Type-Segregated & Preset Queries]
-        CP[CategoryPresets — Standard Folders & Heuristic Suggester]
-        VPM[VaultPreferencesManager — Sorting & Presets]
+    subgraph Data_Layer["Data Layer (Room Database v8)"]
+        DB[("AppDatabase — SQLite v8 with Migrations 1→8")]
+        PDAO["PasswordDao — Active, Encrypted Notes, Trash & Order"]
+        KDAO["ApiKeyDao — Active, Encrypted Notes, Trash & Order"]
+        PKDAO["PasskeyDao — Passkeys, Sign Count & Trash"]
+        CDAO["CategoryDao — Type-Segregated & Preset Queries"]
+        CP["CategoryPresets — Standard Folders & Heuristic Suggester"]
+        VPM["VaultPreferencesManager — Theme, Sort, UX & Save Exceptions"]
     end
 
-    MA --> NAV
-    NAV --> HS & PLS & KLS & CMS & TS & PDS & PGS & AS
-    PLS & KLS & PDS --> IPB
-    IPB --> VIR
+    MA --> NAV & WSH
+    NAV --> HS & PLS & KLS & PKS & CMS & TS & PDS & PGS & SS & AS
+    SS --> WN
     HS & PLS & TS & PDS --> PVM
     KLS & TS --> KVM
+    PKS & TS --> PKVM
     CMS --> CVM
     PGS --> GVM
-    AS --> AVM
+    AS & SS --> AVM
 
-    AAS --> ASP & AM & AAA
-    AAS --> PDAO
-    AAA --> CM & MPM & PDAO
+    AAS --> AM & ASC & AAA & PDAO & VPM
+    AAA --> CM & MPM & KFC & PDAO & VPM
+    ACPS --> PAA & PKDAO & PDAO
+    PAA --> WAC & CM & MPM & KFC & PKDAO & PDAO
 
-    PVM & KVM --> CM
-    PVM --> DC
-    PVM & KVM & CVM --> PDAO & KDAO & CDAO
+    PVM & KVM & PKVM --> CM
+    PVM --> SAC & BM & PBC & TH & CH
+    PVM & KVM & CVM & PKVM --> PDAO & KDAO & CDAO & PKDAO
     CVM --> CP
     PVM & KVM --> VPM
-    PVM --> PBC
-    PVM --> TH
-    PVM --> BM
-    PVM & KVM --> CH
-    AVM --> MPM
+    AVM --> MPM & KFC
 
-    PDAO & KDAO & CDAO --> DB
+    PDAO & KDAO & CDAO & PKDAO --> DB
     CM -.-> KS["Android Keystore System"]
 ```
 
@@ -93,66 +98,48 @@ graph TB
 ## 3. Component Breakdown
 
 ### 3.1 UI Layer (`com.aipos.aipospm.ui`)
-- **`MainActivity.kt`**: Single-activity entry point. Configures window insets, Material 3 theme wrapper, biometric prompt handlers, dynamic `WindowManager.LayoutParams.FLAG_SECURE` window binding, decryption cache flushing on lock, main Scaffold bottom navigation, and Android 14+ `RECEIVER_NOT_EXPORTED` broadcast isolation.
-- **`HomeScreen.kt`**: Vault Health dashboard featuring an animated circular score gauge, quick summary metrics, favorites carousel, and direct action banners for compromised (Red) and reused (Amber) entries.
-- **`PasswordListScreen.kt`**: Passwords list view with search, type-specific category chips, sort modal bottom sheet, visual section headers (`FAVORITES` and `ALL PASSWORDS`), `Compromised (N)` and `Reused (N)` filter chips, swipe-to-delete gesture, and manual custom reordering.
-- **`ApiKeyListScreen.kt`**: Developer interface for API keys with notes, type-specific category filtering, sort bottom sheet, visual section headers, and manual custom reordering.
-- **`AddEditPasswordScreen.kt`**: Credential creation and editing form featuring 1-tap inline password generation with rapid re-roll, automatic unmasking, category quick-creation auto-selection, and a discrete `Tune` options modal trigger.
-- **`CategoryManagerScreen.kt`**: Tabbed category management screen (`[ Passwords ]  [ API Keys ]`) supporting type-isolated category creation, item count badges, in-place renaming, cascading reference clearing, and a "Load Presets" restoration tool.
-- **`IconPickerBottomSheet.kt` & `VaultIconRegistry.kt`**: Curated Material 3 icon selector bottom sheet organized into Developer & Cloud, Services & Web, Security & Devices, and General categories, with fast search and instant preview.
-- **`TrashScreen.kt`**: Full-fledged soft-delete recovery center with dual tabs ("Passwords" & "API Keys"), 30-day auto-purge notices, countdown badges, individual restore/permanent delete, and empty trash actions.
-- **`PasswordDetailScreen.kt` & `ApiKeyDetailScreen.kt`**: Detail screens featuring organizational category folder badges, inline 2FA TOTP live countdown rings, password visibility toggles, strength meters, custom icon display, and edit modals.
-- **`PasswordGeneratorScreen.kt`**: Standalone generator with 2-row layout (equal-width Copy and Regenerate buttons; full-width primary "Use This Password" CTA returning generated credentials via `savedStateHandle`).
-- **`SortBottomSheet.kt`**: Material 3 bottom sheet providing 6 vault sort options and a "Keep Favorites on Top" toggle.
-- **`VaultSectionHeader.kt`**: Visual header component cleanly demarcating pinned favorites from regular vault entries with count badges.
+- **`MainActivity.kt`**: Single-activity entry point. Applies `WindowSecurityHelper` (`FLAG_SECURE`, true-black `#000000` `TaskDescription`, `HIDE_OVERLAY_WINDOWS`, `filterTouchesWhenObscured`), manages biometric & Local Key File unlock flows, flushes `SessionAuditCache` and `AutofillSessionCache` on `onStop()` / lock, configures transparent edge-to-edge system bars, and registers internal screen-off broadcast receivers with `ContextCompat.RECEIVER_NOT_EXPORTED`.
+- **`navigation/NavGraph.kt`**: Wraps `NavHost` in an opaque `Surface(color = MaterialTheme.colorScheme.background)` with crisp 240ms shared-axis transitions (respecting system reduced-motion preferences) to eliminate flicker between screens.
+- **`HomeScreen.kt`**: Vault Health dashboard featuring an animated circular score gauge, summary metrics, favorites carousel, Compromised/Reused action banners, and a **1-tap manual Lock button** next to Settings in the top bar.
+- **`PasswordListScreen.kt` & `ApiKeyListScreen.kt`**: High-FPS single-pass `LazyColumn` views with search, type-segregated category chips, `Compromised (N)` / `Reused (N)` filters, Sort bottom sheet, section headers, optional swipe-to-delete (OFF by default), and long-press drag-and-drop + arrow reordering in Custom Order mode. Notes previews show a neutral `"Encrypted note"` label in lists without decrypting notes during scrolling.
+- **`PasskeysScreen.kt`**: Dedicated offline FIDO2/WebAuthn Passkey vault view with search, details, 1-tap AAGUID copy (for enterprise/Entra ID allowlisting), and soft-delete to Trash.
+- **`AddEditPasswordScreen.kt` & `AddEditApiKeyScreen.kt`**: Forms with optional Username/Password (for secure notes & PINs), per-entry **Ignore security warnings** toggle, 1-tap inline password generator + rapid re-roll, custom icon selector, smart 1-tap category suggestions, and incognito keyboard (`IME_FLAG_NO_PERSONALIZED_LEARNING`) + IME inset scrolling.
+- **`SettingsScreen.kt` & `SettingsSecurityDialogs.kt`**: Grouped Material 3 Settings covering Appearance (**System / Light / Dark** + **Dynamic Color**), Security (**Local Key File Unlock** with non-lockout **Verify Key File**, **Save Prompt Exceptions**, Screen Privacy, Auto-Lock, Swipe-to-Delete toggle, Autofill/Passkey status checked off-main on `Dispatchers.IO`), Backup & Restore (`SetBackupPasswordDialog` with single-entry verified **Use Master Password** mode, Bitwarden JSON & CSV imports with post-import cleanup prompt), and zero-permission Update Tools (GitHub, F-Droid, Obtainium, and `WhatsNewBottomSheet`).
+- **`TrashScreen.kt`**: Tabbed soft-delete recovery center for **Passwords**, **API Keys**, and **Passkeys** with 30-day retention countdown badges, restore, delete forever, and empty trash.
+- **`WhatsNewBottomSheet.kt` & `ReleaseChangelogCatalog.kt`**: One-time post-unlock release notes drawer (`sheetGesturesEnabled = false`, explicit Close `X` + Done CTA so reading/scrolling never accidentally dismisses the sheet).
 
 ### 3.2 Security Layer (`com.aipos.aipospm.security`)
-- **`CryptoManager.kt`**: Encrypts and decrypts string payloads using **AES-256-GCM** with 128-bit authentication tags and hardware-backed keys stored inside `AndroidKeyStore`.
-- **`MasterPasswordManager.kt`**: Hashes master passwords using **PBKDF2WithHmacSHA256** with 120,000 iterations and a 16-byte random salt. Also manages encrypted preferences, `FLAG_SECURE` screen privacy toggle (`KEY_SCREEN_SECURITY_ENABLED`), and prefix-agnostic emergency recovery key verification (supports keys with or without `AIPOS-`, case-insensitively, with automated hyphen and whitespace normalization).
-- **`QrCodeAnalyzer.kt`**: CameraX image analysis engine with row-stride padding safety (strips non-standard Y-plane padding before luminance creation) and main-thread UI dispatch for 2FA TOTP QR setup.
-- **`BackupManager.kt`**: Generates and parses encrypted JSON backups decoupled from hardware Keystore keys, utilizing a user-specified backup password derived via PBKDF2 (100,000 iterations) + AES-256-GCM.
-- **`PasswordBreachChecker.kt`**: Evaluates passwords locally against a bundled dataset of breached passwords without any network requests.
-- **`TotpHelper.kt`**: Computes time-based one-time passwords (RFC 6238) offline from Base32 secrets.
+- **`CryptoManager.kt`**: AES-256-GCM encryption/decryption with 128-bit auth tags, 12-byte random IVs, and hardware-backed `AndroidKeyStore` keys.
+- **`MasterPasswordManager.kt`**: 210,000-iteration PBKDF2WithHmacSHA256 + 32-byte salt authentication for Master Password, Local Key File, and prefix-agnostic Emergency Recovery Key (with transparent 120k → 210k upgrade), persisted brute-force exponential backoff (`5s`–`80s`), and `EncryptedSharedPreferences`.
+- **`KeyFileCrypto.kt`**: Streaming raw-byte SHA-256 hashing (no trimming/normalization), 512-bit printable UTF-8 extensionless `aipos` key file generator (86 URL-safe Base64 chars), and non-lockout verification diagnostics (valid, formatting drift, wrong file, unreadable/empty).
+- **`SessionAuditCache.kt`**: Zero-plaintext ephemeral HMAC-SHA256 cache for vault health audits (stores only boolean breach verdicts and HMAC reuse fingerprints under a random 256-bit session key; wiped and rotated on `onStop()` / lock / restore).
+- **`WindowSecurityHelper.kt`**: Unified window hardening for `FLAG_SECURE`, true-black `#000000` `windowBackground` and `TaskDescription` (primary + background colors), `HIDE_OVERLAY_WINDOWS` (API 31+), and `filterTouchesWhenObscured`.
+- **`BackupManager.kt`**: Portable encrypted JSON backups (schema v8, including Passkeys, encrypted notes, and `AppSettingsBackup` with Save Prompt Exceptions) using 210,000-iteration PBKDF2 + AES-256-GCM (backward-compatible with 100k backups) and `"wt"` safe truncation.
+- **`PasswordBreachChecker.kt`**, **`TotpHelper.kt`**, **`QrCodeAnalyzer.kt`**, **`ClipboardHelper.kt`**: Byte-level offline breach detection, RFC 6238 TOTP generation, row-stride-safe CameraX QR analysis, and `EXTRA_IS_SENSITIVE` clipboard auto-clear (30s secrets / 60s TOTP).
 
 ### 3.3 Data Layer (`com.aipos.aipospm.data`)
-- **`AppDatabase.kt`**: Room database singleton containing entities for `PasswordEntry`, `ApiKeyEntry`, and `Category`. Database version 6 supporting custom icon identification and type-segregated categories, with comprehensive automated migration support from schema v1 through v6.
-- **`Category.kt`**: Category entity with `type: String` (`PASSWORD` vs `API_KEY`) and default value `'PASSWORD'` ensuring full backwards compatibility.
-- **`CategoryPresets.kt`**: Defines curated standard presets for Passwords (7 categories) and API Keys (6 categories), along with an offline heuristic categorization engine (`suggestCategory`) using token-boundary and substring matching.
-- **`PasswordEntry.kt` & `ApiKeyEntry.kt`**: Support non-destructive soft deletes (`isDeleted`, `deletedAt`), custom ordering (`customOrder: Int = 0`), and custom Material icon tags (`iconName: String? = null`).
-- **`PasswordDao.kt` & `ApiKeyDao.kt`**: Data access objects returning reactive Kotlin `Flow` pipelines. Provide active filtering (`WHERE isDeleted = 0`), trash management, and atomic custom order updates (`updatePasswordOrder`, `updateApiKeyOrder`).
-- **`VaultPreferencesManager.kt`**: Manages persistent vault display configurations, sorting options (`SortOption`), and preset seeding state in `SharedPreferences`.
+- **`AppDatabase.kt`**: Room database singleton (**schema v8**, exported schemas `app/schemas/.../1.json` through `8.json`) containing `PasswordEntry`, `ApiKeyEntry`, `PasskeyEntry`, and `Category`, with complete migrations `1 → 8` (including `MIGRATION_7_8` adding `encryptedNotes` and `notesIv` plus automatic first-unlock encryption of legacy plaintext notes).
+- **`PasswordEntry.kt`, `ApiKeyEntry.kt`, `PasskeyEntry.kt`, `Category.kt`**: Entities supporting AES-256-GCM encrypted secrets & notes, soft deletes (`isDeleted`, `deletedAt`), custom ordering (`customOrder`), custom Material icons (`iconName`), `ignoreSecurityWarnings`, and type-segregated categories (`PASSWORD` vs `API_KEY`).
+- **`VaultPreferencesManager.kt`**: Manages theme mode, dynamic color, sort orders, favorites-on-top, swipe-to-delete toggle, Autofill Save prompts, normalized/validated **Save Prompt Exceptions**, and last-seen version tracking.
 
-### 3.4 Autofill Subsystem (`com.aipos.aipospm.autofill`)
-- **`AiposAutofillService.kt`**: Extends Android's `android.service.autofill.AutofillService` (API 26+). Intercepts system fill requests, invokes parser and matching pipelines, and constructs authentication-protected `Dataset` bundles.
-- **`AutofillStructureParser.kt`**: Recursively parses `AssistStructure.ViewNode` trees to discover `AutofillId`s for username, email, and password fields, along with target web domains (`node.webDomain`).
-- **`AutofillMatcher.kt`**: Scores and ranks active vault credentials against extracted web domains and Android package name tokens (e.g. `com.spotify.music` -> `spotify`).
-- **`AutofillAuthActivity.kt`**: Overlay activity triggered when an autofill suggestion is tapped. Performs biometric or master password verification, decrypts the requested credential via `CryptoManager`, and returns the unlocked dataset to the calling app with `AutofillManager.EXTRA_AUTHENTICATION_RESULT`.
+### 3.4 Autofill & Passkey Subsystems (`com.aipos.aipospm.autofill` & `com.aipos.aipospm.passkey`)
+- **`AiposAutofillService.kt`**: Android Autofill Service (API 26+) supporting Android 11+ keyboard inline suggestion chips, Material 3 bottom-sheet vault picker, inline **Suggest strong password**, 2-step logins (e.g., `amazon.de` with **`Password • <Site>`** Step 2 labels), direct single & 6-box split numeric TOTP autofill (including GeckoView/WebLibre quirks), strict self-package exclusion (`com.aipos.aipospm`), and Save Prompt Exceptions.
+- **`AutofillStructureParser.kt` & `AutofillMatcher.kt`**: `AssistStructure` heuristics covering Chromium, Firefox/GeckoView (`eu.weblibre.gecko`), native apps, and split 6-box OTP inputs with locked/readonly sibling boxes.
+- **`AutofillSessionCache.kt` & `PendingAutofillSaveStore.kt`**: 45-second domain-scoped 2-step login grace cache (cleared on lock/expiry) and pending save state coordination.
+- **`AutofillAuthActivity.kt` & `AutofillSaveActivity.kt`**: Hardened overlay activities for biometric/Master Password/Key File unlock and credential saving with **"Don't ask again for `<site/app>`"**.
+- **`AiposCredentialProviderService.kt`, `PasskeyAuthActivity.kt`, `WebAuthnCrypto.kt`**: Android 14+ (API 34+) offline `CredentialProviderService` supporting ES256 (P-256) WebAuthn Passkeys and `CredentialManager` passwords with strict caller signature and `rpId` verification.
 
 ---
 
-## 4. Performance Optimizations
+## 4. Performance & Build Optimizations
 
-1. **Instant Vault Startup via Fast-Path Decoupled Filtering**:
-   - In large vaults (200+ credentials), decrypting every password via hardware Keystore takes 2–4 seconds (`~15 ms` per entry on hardware TEE/StrongBox).
-   - `passwordFilterState` is decoupled from the asynchronous `vaultAudit` pipeline: when the user is not actively filtering by Compromised or Reused status, audit state emissions are suppressed via `.distinctUntilChanged()`.
-   - The password list renders immediately from SQLite (<15 ms) upon app unlock, while the security audit completes quietly in the background without causing UI lag.
-2. **In-Memory Session Decryption Cache**:
-   - `PasswordViewModel` maintains a thread-safe `ConcurrentHashMap` mapping `${entry.encryptedPassword}:${entry.iv}` to plaintext passwords for the duration of the authenticated session.
-   - During vault audit sweeps, entries that have already been decrypted in the current session reuse cached plaintext, eliminating redundant Keystore hardware round-trips.
-   - For strict security, the cache is completely purged whenever the vault locks or the session expires (`clearDecryptionCache()`).
-3. **Background Thread Offloading & Unified Single-Pass Vault Audit**:
-   - Cryptographic Keystore calls (`CryptoManager.encrypt/decrypt`) run strictly on `Dispatchers.Default`.
-   - `vaultAudit` evaluates both breached passwords and duplicate reused passwords in a single pass over active credentials.
-4. **Debounced Database Emissions**:
-   - Room emissions are debounced (`.debounce(300L)`) to group rapid database insertions or bulk imports into a single Keystore evaluation sweep.
-5. **Atomic Batch Reordering with `withTransaction`**:
-   - When custom reordering is applied, all sequence updates execute within an atomic `db.withTransaction` block. This reduces disk I/O to a single SQLite commit and triggers Room table invalidation only once, preventing UI stutter.
-6. **Recomposition Guarding**:
-   - Category color resolution (`getCategoryColors`) and ID-to-name mapping utilize `remember(categories)` inside `LazyColumn` items to prevent redundant lookup computations during scrolling.
-7. **Decryption Cache Eviction on Database & CSV Restorations**:
-   - Whenever a database backup is restored or a third-party CSV file is imported, `PasswordViewModel` proactively evicts the in-memory session decryption cache (`decryptedPasswordsCache.clear()`). This guarantees newly imported or restored credentials are authenticated and decrypted afresh without stale memory leaks.
-8. **Android 14+ Receiver Isolation**:
-   - In compliance with Android 14 (API 34+) platform requirements, broadcast receivers (such as the screen-off lock receiver in `MainActivity`) specify `ContextCompat.RECEIVER_NOT_EXPORTED` to enforce strict sandboxed isolation from other applications.
-
-
-
+1. **Instant Vault Startup (<15 ms) & Single-Pass `LazyColumn` Rendering**:
+   - `passwordFilterState` is decoupled from the asynchronous `vaultAudit` pipeline via `.distinctUntilChanged()`, rendering 200+ credential lists immediately from SQLite while audits run on `Dispatchers.Default`.
+2. **Zero-Plaintext Ephemeral Audit Cache (`SessionAuditCache`)**:
+   - Avoids redundant Keystore round-trips across audit passes without holding plaintext passwords in volatile RAM, using a bounded retry guard on transient errors and flushing/rotating immediately on `onStop()` or lock.
+3. **Off-Main Binder IPC & Debounced Emissions**:
+   - Settings checks for system Autofill and Credential Manager provider status run on `Dispatchers.IO`, and Room audit triggers are debounced (`.debounce(300L)`) to batch rapid writes or bulk imports.
+4. **Atomic Batch Reordering & Lazy Icon Lookup**:
+   - Drag-and-drop and arrow custom reordering runs inside `db.withTransaction` for single SQLite commits; `VaultIconRegistry` resolves icons lazily with `remember` guards.
+5. **R8 Shrinking + ART Baseline Profiles (2.8 MB Release APK)**:
+   - Release builds enable R8 bytecode optimization and resource shrinking (`-dontobfuscate` preserved for readable FOSS stack traces, explicit Gson `-keep` rules preserved for backup compatibility) plus ART Baseline Profiles, shrinking the APK from ~16 MB to **2.8 MB**.

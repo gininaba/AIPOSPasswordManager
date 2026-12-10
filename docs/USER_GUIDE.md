@@ -6,16 +6,17 @@ Welcome to **AIPOS Password Manager**, your offline, highly secure credentials v
 
 ## 1. Master Password & Setup
 
-1. **Initial Setup**: When launching the app for the first time, you will create a **Master Password**.
+1. **Initial Setup (or First-Launch Restore)**: When launching the app for the first time, create a **Master Password**—or tap **Restore from Encrypted Backup** right on the Setup screen to import an existing `.bin` vault and app settings immediately.
 2. **Password Strength Meter**: Make sure your master password reaches a high strength score.
-3. **Biometric Unlocking**: Enable fingerprint or face unlock for instant access.
-4. **Emergency Recovery Key**: Generate and save your 16-character Emergency Recovery Key (`AIPOS-XXXX-XXXX-XXXX-XXXX`). If you ever forget your master password, this key allows you to reset your vault safely. When recovering, you can enter the key with or without the `AIPOS-` prefix, with or without hyphens, in uppercase or lowercase (e.g. `AIPOS-ABCD-EFGH-1234-5678`, `ABCD-EFGH-1234-5678`, or `abcdefgh12345678`).
+3. **Biometric & Local Key File Unlocking**: Enable hardware biometric unlock (`BIOMETRIC_STRONG`) and/or a **Local Key File** under **Settings > Security** for fast, zero-typing access.
+4. **Emergency Recovery Key**: Generate and save your 16-character Emergency Recovery Key (`AIPOS-XXXX-XXXX-XXXX-XXXX`). If you ever forget your master password (or lose a Local Key File on this device), this key lets you regain access safely. When recovering, you can enter the key with or without the `AIPOS-` prefix, with or without hyphens, in uppercase or lowercase (e.g. `AIPOS-ABCD-EFGH-1234-5678`, `ABCD-EFGH-1234-5678`, or `abcdefgh12345678`). For moving to a new phone or recovering after a factory reset, export an **Encrypted Backup** (see Section 9).
 
 ---
 
 ## 2. Managing Passwords & API Keys
 
-- **Adding Credentials**: Tap the floating `+` button at the bottom right to add a password entry or API key.
+- **Adding Credentials, Secure Notes & PINs**: Tap the floating `+` button at the bottom right to add a password entry or API key. Only **Title** is required—Username and Password are optional so you can store secure notes, recovery codes, or PINs cleanly.
+- **Encrypted Notes at Rest**: Notes on both Passwords and API Keys are encrypted individually with AES-256-GCM at rest. Vault list cards display a neutral `"Encrypted note"` preview so sensitive note text never leaks on screen while scrolling.
 - **1-Tap Inline Password Generation & Re-Roll**:
   - In the Add/Edit Password screen, tap the **Generate** button next to the password field to immediately generate a strong random password right inside the input field.
   - The generated password automatically reveals (`passwordVisible = true`) with a haptic pulse so you can inspect it instantly.
@@ -23,11 +24,11 @@ Welcome to **AIPOS Password Manager**, your offline, highly secure credentials v
   - Need custom length or symbol rules? Tap the **Tune** icon next to Generate to open the full Password Generator sheet, adjust options, and tap the full-width **Use This Password** button to insert it into your form.
 - **Category Folder Badges**: Credential detail views for both Passwords and API Keys prominently display their assigned folder badge with a folder icon beneath the title for instant visual identification.
 - **Custom Icon Selection**: Personalize passwords and API keys with curated Material icons spanning *Developer & Cloud*, *Services & Web*, *Security & Devices*, and *General* categories to easily distinguish services across vault lists, detail views, and home favorites.
-- **2FA TOTP Support**: Add your 2FA secret or scan a QR code using the built-in offline camera scanner. Live 6-digit TOTP codes generate automatically with a countdown timer.
+- **2FA TOTP Support**: Add your 2FA secret or scan a QR code using the built-in offline camera scanner. Live 6-digit TOTP codes generate automatically with a countdown timer and auto-clear from the clipboard after **60 seconds**.
 - **Direct Website URL Launch**: Tap the browser launch icon next to any website URL in the credential detail view to navigate directly to login pages in your default web browser.
-- **Copying Username & Passwords**: Tap the copy icon next to any entry. Credentials copied to the clipboard auto-clear after 30 seconds for safety.
+- **Copying Username & Passwords**: Tap the copy icon next to any entry. Credentials copied to the clipboard are flagged sensitive on Android 13+ and auto-clear after **30 seconds** for safety.
 - **Favorite Pinning**: Tap the star icon on any credential card to mark it as a favorite. When "Keep Favorites on Top" is enabled, favorites stay pinned above regular entries.
-- **Swipe to Delete & Soft Deletes**: Swipe any credential card left to delete it, or tap the delete icon on the detail screen.
+- **Soft Deletes & Swipe-to-Delete Safety Toggle**: Delete entries from the detail screen (or enable **Swipe-to-Delete** under **Settings > Security**—disabled by default to prevent accidental deletions).
 - **Instant Undo**: Tap **Undo** on the bottom snackbar to immediately restore an entry to its original position.
 - **Trash & Recovery**: If not undone immediately, items are kept safely in the **Trash** for 30 days before permanent deletion.
 
@@ -51,12 +52,11 @@ AIPOS Password Manager provides flexible sorting preferences that persist across
    - When enabled, starred credentials are pinned to the top of the list in their own dedicated `FAVORITES` section.
    - Below favorites, remaining entries appear under a distinct `ALL PASSWORDS` or `ALL API KEYS` section header with real-time item count badges.
    - Both sections respect your chosen sort criterion.
-4. **Manual Custom Reordering**:
+4. **Manual Custom Reordering (Drag-and-Drop & Arrows)**:
    - Select **Custom Order** in the Sort bottom sheet.
-   - Each card in your vault will display interactive **Up** and **Down** arrow buttons.
-   - Tap an arrow to move any item one position up or down. Reordering operations are applied atomically to the local database.
+   - **Long-press and drag** any card to reorder it smoothly, or tap the interactive **Up** and **Down** arrow buttons to move an item one position at a time. Reordering operations are applied atomically to the local database.
    - **Boundary Safety**: Starred favorites move exclusively within the favorites group; regular entries move exclusively within the regular group.
-   - **Filter Protection**: Reordering arrows are automatically hidden when searching or applying category filters to protect your custom global sequence from unintended changes.
+   - **Filter Protection**: Reordering controls are automatically hidden when searching or applying category filters to protect your custom global sequence from unintended changes.
 
 ---
 
@@ -100,7 +100,7 @@ Organize your digital credentials cleanly with dedicated, type-isolated categori
 Never worry about accidental deletions. AIPOS Password Manager features a built-in soft-delete and recovery system.
 
 1. **Accessing the Trash**: Navigate to **Settings > General > Trash**. A badge shows how many items are currently in the trash.
-2. **Tabbed View**: Switch between **Passwords** and **API Keys** using the top tab bar.
+2. **Tabbed View**: Switch between **Passwords**, **API Keys**, and **Passkeys** using the top tab bar.
 3. **Retention Policy & Auto-Purge**:
    - Items remain in the trash for **30 days**.
    - Each card indicates how many days remain before permanent deletion (e.g. `29d left`, `Today`).
@@ -129,43 +129,58 @@ AIPOS Password Manager proactively audits your credentials 100% offline to keep 
    - Triggers an Amber status banner: *"Attention: X reused passwords detected across accounts"*.
    - Tap the banner to filter directly by the amber **Reused (N)** category chip.
    - Reused entries display an amber repeat icon badge and matching amber accent bar.
-4. **Resolving Issues**:
+4. **Smart PIN Handling & Ignoring Warnings**:
+   - Entries with blank passwords (secure notes) or non-weak 4–5 digit PINs are not falsely flagged as Compromised.
+   - For intentional exceptions (such as device-imposed short PINs), enable **Ignore security warnings** inside the entry's Edit screen to exclude it from health penalties.
+5. **Resolving Issues**:
    - Tap the affected entry, open the built-in Password Generator, generate a strong random password, and tap Save.
    - As soon as the password is updated, the Vault Health score recalculates instantly.
 
 ---
 
-## 7. Screen Privacy & Security Settings
+## 7. Appearance, Screen Privacy & Security Settings
 
-1. **Screen Privacy (`FLAG_SECURE`)**:
-   - Located in **Settings > Security > Screen Privacy**.
-   - Enabled by default to block screenshot capture, screen recording, and hide credentials from Android's Recent Apps task switcher.
-   - You can toggle this setting off temporarily if you need to take screenshots for personal backup or documentation.
-2. **Biometric & Inactivity Lock**:
-   - Configure automatic lock timers (Immediately, 30s, 1m, 5m).
-   - Require Biometrics or Master Password on app resume.
+1. **1-Tap Manual Lock**:
+   - Tap the **Lock** icon next to Settings in the top bar of the Home screen to lock your vault immediately at any time.
+2. **Screen Privacy (`FLAG_SECURE`), True-Black Recents & Overlay Protection**:
+   - Located in **Settings > Security > Screen Privacy** (enabled by default).
+   - Blocks screenshots and screen recordings, renders a **true-black (`#000000`) privacy card** in Android's Recent Apps overview, hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking.
+   - You can temporarily toggle Screen Privacy off in Settings if you need to take a screenshot.
+3. **Biometric & Auto-Lock Timers**:
+   - Configure automatic lock timers (**Immediately**, **1 Minute**, **5 Minutes**, **10 Minutes**, or **Never**).
+   - Require `BIOMETRIC_STRONG`, Master Password, or Local Key File on app resume.
+4. **Appearance & Material You**:
+   - Under **Settings > Appearance**, choose **System / Light / Dark** theme mode and toggle **Dynamic Color** wallpaper accents on Android 12+.
+5. **Incognito Keyboard**:
+   - AIPOS automatically requests `IME_FLAG_NO_PERSONALIZED_LEARNING` across inputs so keyboards never learn or suggest your vault secrets.
+6. **Zero-Permission Update Tools & What's New**:
+   - View release highlights anytime from **Settings > About > What's New**, and open **GitHub Releases**, **F-Droid**, or **Obtainium** (`obtainium://add/...`) directly from Settings while keeping AIPOS 100% offline.
 
 ---
 
-## 8. Android System Autofill
+## 8. Android System Autofill & Offline Passkeys
 
-Fill usernames and passwords into any mobile application or browser with zero manual typing or clipboard copying.
+Fill usernames, passwords, 2FA TOTP codes, and WebAuthn Passkeys into mobile apps and browsers with zero manual typing or clipboard copying.
 
 1. **Enabling Autofill**:
    - Open **Settings > Security > Autofill Service**.
    - If marked "Disabled", tap the card to open Android's system **Passwords & Autofill** settings.
    - Select **AIPOS Password Manager** as your preferred autofill service provider.
    - Return to AIPOS — the card will now display a green **Active** badge.
-2. **Autofilling in Apps & Browsers**:
-   - Tap into any username or password field in an app (e.g. Spotify, Twitter, GitHub) or web browser (Chrome, Firefox).
-   - Android will display an autofill suggestion from AIPOS with your account title and username.
-   - Tap the suggestion:
-     - If Biometric Unlock is enabled, touch the fingerprint sensor or look at the camera.
-     - Alternatively, enter your Master Password.
-     - AIPOS securely decrypts the credentials and fills the username and password fields instantly.
-3. **Searching Vault on the Fly**:
-   - If an app is not automatically recognized, tap **"Search AIPOS Vault..."** in the autofill dropdown.
-   - Unlock with biometrics/master password and search for the desired entry to fill it.
+2. **Inline Keyboard Suggestions, 2-Step Logins & 6-Box 2FA**:
+   - On Android 11+, matching entries appear directly as inline chips in your keyboard (`Gboard`, `Samsung Keyboard`, `SwiftKey`, `HeliBoard`, etc.) across browsers (Chrome, Firefox, Brave, **WebLibre**) and native apps.
+   - Tap a suggestion and authenticate with Biometrics, Master Password, or your Local Key File to fill instantly.
+   - **Seamless 2-Step Logins**: A domain-scoped **45-second** grace cache carries your unlocked session smoothly from Step 1 (email/username) to Step 2 (**`Password • <Site>`**) without asking you to unlock twice.
+   - **Direct 2FA / TOTP Fill**: Supports both single-field and **6-box split numeric** TOTP screens (such as `ebay.de`, `paypal.de`, and `posteo.de`).
+   - **Inline Password Generation**: Registration and password-change forms offer a 1-tap **Suggest strong password** chip.
+3. **Save Prompts & Save Prompt Exceptions**:
+   - When logging into a new account, AIPOS offers to save the credential (AIPOS automatically excludes its own package so internal Backup dialogs never trigger save prompts).
+   - Tap **Don't ask again for `<site/app>`** on the Save dialog—or manage your exception list anytime under **Settings > Security > Save Prompt Exceptions**.
+4. **Searching Vault on the Fly**:
+   - If an app is not automatically recognized, tap **"Search AIPOS Vault..."** to open the Material 3 bottom-sheet vault picker and fill any credential.
+5. **100% Offline Passkeys (Android 14+ / API 34+)**:
+   - Enable AIPOS as a Passkey & Password provider under **Settings > Security > Passkey & Password Provider**.
+   - Create and sign in with WebAuthn / FIDO2 ES256 (P-256) Passkeys completely offline (zero `INTERNET` or `BLUETOOTH` permissions), manage them in the **Passkeys** tab, and copy AIPOS's **AAGUID** (`6169706f-732d-706d-4a10-8f3c52e79b01`) with one tap for enterprise allowlisting.
 
 ---
 
