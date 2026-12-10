@@ -1,5 +1,27 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0-rc.1 (Release Candidate 1 — Autofill Save Exceptions, Manual Lock, True-Black Recents & Smooth Transitions)
+
+> **Release Candidate Note:** This is **Release Candidate 1** for **v1.7.0**—freezing the feature set from betas 1–8 and resolving community issues **#21**, **#23** (copy clarity), **#24**, and **#25**, plus UI transition & "What's New" sheet polish—while maintaining **zero `INTERNET` or `BLUETOOTH` permissions**. Please export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Manual 1-Tap Vault Lock (#24):**
+  - Added a **Lock** icon button right next to the Settings gear in the Home screen top bar to lock the vault immediately before the auto-lock timeout expires (wiping session caches and returning straight to the lock screen).
+- **True-Black (`#000000`) Recent Apps Privacy Screen (#25):**
+  - Paired **Screen Privacy (`FLAG_SECURE`)** with a true-black `#000000` `windowBackground`, night theme (`values-night/themes.xml`), transparent system bars, and `ActivityManager.TaskDescription` colors so Android's Recent Apps switcher renders a clean pure-black privacy card instead of a bright white placeholder with grey bars.
+- **Autofill Polish, Self-Exclusion & Per-Site Save Exceptions (#21):**
+  - **Self-Package Exclusion:** AIPOS now ignores its own screens (`com.aipos.aipospm`) in `AiposAutofillService` so it never prompts `"Do you want to save the password?"` inside AIPOS's own Backup Export or Settings dialogs.
+  - **Per-Site / Per-App Save Prompt Exceptions:** Added a **"Don't ask again for `<site/app>`"** button on AIPOS's Save Password sheet and a **Save Prompt Exceptions** manager under **Settings → Security** (view, remove, or manually add domains/packages, also backed up inside encrypted v8 `AppSettingsBackup`).
+  - **Amazon DE Step 2 Pill Label:** Focusing the password box or continuing within the 45-second 2-step grace window now reliably labels the inline chip **`Password • <Site>`**, even when GeckoView/WebLibre exposes a ghost prior email input.
+  - **Posteo.de 6-Box Split TOTP (GeckoView/WebLibre):** Expanded split 6-box OTP detection to handle GeckoView's sparse `AssistStructure` (no page headings, stripped `maxlength`/`inputmode`, or initially `readonly`/`disabled` sibling boxes 2–6).
+- **Faster Backup Export with "Use Master Password" (#21):**
+  - Added a **"Use Master Password"** checkbox on the **Set Backup Password** export dialog: enter your Master Password **once** (no confirm box needed), verified against your vault's Master Password hash before encrypting so typos can't lock you out of your backup—without ever storing your plaintext Master Password. Also fixed inverted eye visibility icons on the custom backup password inputs.
+- **Smooth Navigation Transitions, "What's New" Sheet & Key File Copy Polish (#23):**
+  - Wrapped `NavHost` in an opaque themed `Surface`, refined navigation animations to crisp 240ms Material 3 subtle shared-axis transitions (eliminating black flashes between screens), and offloaded Settings provider-status IPC checks to `Dispatchers.IO`.
+  - Disabled accidental swipe-to-dismiss gestures on the **What's New** bottom sheet and added an explicit top-right **Close (`X`)** button so reading/scrolling highlights never closes the sheet unexpectedly.
+  - Clarified raw-byte hashing (no trimming/normalization), Generated vs. Imported key files, and device-key vs. Encrypted Backup recovery scope inside **Settings → Local Key File Unlock**.
+
+---
+
 ## What's New in v1.7.0-beta.8 (Beta Pre-Release — Security Hardening, Encrypted Notes at Rest & Local Key File Polish)
 
 > **Beta Testing Note:** This eighth beta build introduces **Room schema v8** (AES-256-GCM encryption of all `notes` at rest), **OWASP 210,000-iteration PBKDF2** transparent KDF upgrades, **overlay/tapjacking protection**, a **zero-plaintext HMAC vault audit cache**, **post-import plaintext cleanup prompts**, and community improvements to **Local Key File Unlock (#23)**—while keeping **zero `INTERNET` or `BLUETOOTH` permissions**. Please export an encrypted backup from **Settings → Export Encrypted Backup** before installing.
