@@ -173,11 +173,16 @@ Fill usernames and passwords into any mobile application or browser with zero ma
 
 - **Local Key File Unlock (Zero Keyboard Typing)**:
   - Go to **Settings > Security > Local Key File Unlock** and confirm your Master Password.
-  - Choose **Generate & Save Key File** to create a fresh 512-bit printable UTF-8 key file saved as extensionless `aipos` (86 URL-safe Base64 characters, no BOM or trailing newline—with an optional masked reveal/copy backup card so you can recreate the file byte-for-byte if lost), or **Choose Existing Local File** to enroll any local file (such as an existing KeePassDX `.keyx` file).
-  - Use **Verify Key File** inside that dialog anytime to test a backed-up or regenerated file without locking the vault or risking lockout—AIPOS clearly distinguishes a valid key file, formatting drift (such as a stray UTF-8 BOM, trailing newline, or spaces), a wrong file, and an empty/unreadable file.
-  - Once enabled, tap **Unlock with Key File** on the lock screen (or **Key File** on Autofill / Passkey unlock sheets) to unlock without typing on a keyboard. Your Master Password and Emergency Recovery Key always remain available as fallback.
+  - AIPOS hashes the file's **exact raw bytes** (binary read with no trimming or newline/Unicode normalization):
+    - **Generated Key File**: Creates an opaque 86-character 512-bit printable UTF-8 secret saved as extensionless `aipos` (no BOM, no trailing newline, no spaces), with an optional masked reveal/copy backup card so you can store the text and recreate the file byte-for-byte if lost.
+    - **Imported Local File**: Choose **Choose Existing Local File** to enroll any existing file (such as a KeePassDX `.keyx` file), hashed directly as raw binary bytes.
+  - Use **Verify Key File** inside that dialog anytime to test a backed-up or regenerated file without locking the vault or risking lockout—AIPOS clearly distinguishes a valid key file, formatting drift (stray UTF-8 BOM, trailing newline, or edge spaces), a wrong file, and an empty/unreadable file.
+  - Once enabled, tap **Unlock with Key File** on the lock screen (or **Key File** on Autofill / Passkey unlock sheets) to unlock without typing on a keyboard. Your **Master Password and Emergency Recovery Key** recover a lost key file on this device; export an **Encrypted Backup** to recover your vault on a new phone or after a factory reset.
+- **Manual Lock & Save Prompt Exceptions**:
+  - Tap the **Lock** icon next to Settings on the Home top bar anytime to immediately lock your vault before the auto-lock timer expires.
+  - On any new-login Save sheet, tap **Don't ask again for `<site/app>`** to silence future Save prompts for that domain or app—and manage, add, or remove exceptions anytime under **Settings > Security > Save Prompt Exceptions**.
 - **Encrypted Backup Export & Restore**:
-  - Export your vault data and app preferences to an encrypted backup file (`aipospm_backup.bin`) using a dedicated backup password with confirmation validation.
+  - Export your vault data and app preferences (including Save Prompt Exceptions) to an encrypted backup file (`aipospm_backup.bin`) using either a dedicated backup password (typed twice) or the **Use Master Password** checkbox (enter your Master Password once—verified against your vault before encrypting so a typo can't lock you out of your backup).
   - Transfer the encrypted backup file to a new device and import it safely from **Settings > Backup & Restore** or directly from the first-launch **Setup** screen.
 - **Third-Party JSON & CSV Vault Imports**:
   - Open **Settings > Backup & Restore > Import CSV or JSON Vault**.
