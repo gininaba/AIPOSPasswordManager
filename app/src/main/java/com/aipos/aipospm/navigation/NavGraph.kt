@@ -8,6 +8,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -60,34 +64,45 @@ fun NavGraph(
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = startDestination,
-        enterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = tween(350, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(350))
-        },
-        exitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Left,
-                animationSpec = tween(350, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(350))
-        },
-        popEnterTransition = {
-            slideIntoContainer(
-                AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = tween(350, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(350))
-        },
-        popExitTransition = {
-            slideOutOfContainer(
-                AnimatedContentTransitionScope.SlideDirection.Right,
-                animationSpec = tween(350, easing = FastOutSlowInEasing)
-            ) + fadeOut(animationSpec = tween(350))
-        }
+    // Opaque themed Surface behind NavHost prevents the #000000 FLAG_SECURE windowBackground
+    // from bleeding through during screen transitions while preserving true-black Recent Apps (#25).
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
     ) {
+        NavHost(
+            navController = navController,
+            startDestination = startDestination,
+            modifier = Modifier.fillMaxSize(),
+            enterTransition = {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Left,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    initialOffset = { it / 6 }
+                ) + fadeIn(animationSpec = tween(200))
+            },
+            exitTransition = {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Left,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    targetOffset = { -it / 6 }
+                ) + fadeOut(animationSpec = tween(160))
+            },
+            popEnterTransition = {
+                slideIntoContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Right,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    initialOffset = { -it / 6 }
+                ) + fadeIn(animationSpec = tween(200))
+            },
+            popExitTransition = {
+                slideOutOfContainer(
+                    towards = AnimatedContentTransitionScope.SlideDirection.Right,
+                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                    targetOffset = { it / 6 }
+                ) + fadeOut(animationSpec = tween(160))
+            }
+        ) {
         // Setup screen (first launch)
         composable(Screen.Setup.route) {
             SetupScreen(
@@ -319,6 +334,7 @@ fun NavGraph(
                 passkeyViewModel = passkeyViewModel,
                 onNavigateBack = { navController.popBackStack() }
             )
+        }
         }
     }
 }

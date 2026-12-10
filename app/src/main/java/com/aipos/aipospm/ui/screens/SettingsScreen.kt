@@ -161,27 +161,35 @@ fun SettingsScreen(
         } else false
     }
 
-    var isAutofillEnabled by remember {
-        mutableStateOf(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val am = context.getSystemService(android.view.autofill.AutofillManager::class.java)
-                am != null && am.isAutofillSupported && am.hasEnabledAutofillServices()
-            } else false
-        )
+    var isAutofillEnabled by remember { mutableStateOf(false) }
+    var isPasskeyProviderEnabled by remember { mutableStateOf(false) }
+
+    fun refreshSystemProviderStatus() {
+        scope.launch {
+            val (autofillActive, passkeyActive) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val autofill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    try {
+                        val am = context.getSystemService(android.view.autofill.AutofillManager::class.java)
+                        am != null && am.isAutofillSupported && am.hasEnabledAutofillServices()
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else false
+                autofill to checkPasskeyProviderEnabled()
+            }
+            isAutofillEnabled = autofillActive
+            isPasskeyProviderEnabled = passkeyActive
+        }
     }
 
-    var isPasskeyProviderEnabled by remember {
-        mutableStateOf(checkPasskeyProviderEnabled())
+    LaunchedEffect(Unit) {
+        refreshSystemProviderStatus()
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val am = context.getSystemService(android.view.autofill.AutofillManager::class.java)
-                    isAutofillEnabled = am != null && am.isAutofillSupported && am.hasEnabledAutofillServices()
-                }
-                isPasskeyProviderEnabled = checkPasskeyProviderEnabled()
+                refreshSystemProviderStatus()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
