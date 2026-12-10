@@ -93,7 +93,7 @@ class VaultPreferencesManager(context: Context) {
         fun resolveAppVersionInfo(
             context: Context,
             fallbackVersionCode: Int = 20,
-            fallbackVersionName: String = "1.7.0-beta.9"
+            fallbackVersionName: String = "1.7.0-rc.1"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -132,17 +132,29 @@ class VaultPreferencesManager(context: Context) {
         }
 
         /**
-         * Normalizes user-typed input from the Save Prompt Exceptions Settings dialog.
+         * Normalizes and validates user-typed input from the Save Prompt Exceptions Settings dialog.
+         * Rejects malformed schemes (e.g. "https://"), whitespace, and bare single-label TLDs
+         * (e.g. "de" or "com") that would otherwise match every domain ending in that TLD.
          */
         fun normalizeManualSaveException(rawInput: String): String? {
             val trimmed = rawInput.trim().lowercase(Locale.ROOT)
-            if (trimmed.isBlank()) return null
+            if (trimmed.isBlank() || trimmed.any { it.isWhitespace() }) return null
             if (trimmed.startsWith("androidapp://")) {
                 val pkg = trimmed.removePrefix("androidapp://").trim().trimEnd('/')
-                return if (pkg.isNotBlank()) "androidapp://$pkg" else null
+                return if (isValidDotSeparatedIdentifier(pkg)) "androidapp://$pkg" else null
             }
-            val domain = AutofillMatcher.extractCleanDomain(trimmed)
-            return domain.ifBlank { trimmed }.takeIf { it.isNotBlank() }
+            val cleaned = AutofillMatcher.extractCleanDomain(trimmed)
+            if (cleaned.isBlank() || cleaned.contains("://") || cleaned.any { it.isWhitespace() }) {
+                return null
+            }
+            return if (cleaned == "localhost" || isValidDotSeparatedIdentifier(cleaned)) cleaned else null
+        }
+
+        private fun isValidDotSeparatedIdentifier(value: String): Boolean {
+            if (value.length < 3 || !value.contains('.') || value.startsWith('.') || value.endsWith('.') || value.contains("..")) {
+                return false
+            }
+            return value.all { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '-' || ch == '_' }
         }
 
         /**

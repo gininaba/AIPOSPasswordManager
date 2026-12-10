@@ -207,6 +207,18 @@ class AutofillSessionAndSettingsBackupTest {
             "androidapp://com.example.app",
             VaultPreferencesManager.normalizeManualSaveException("androidapp://com.example.app/")
         )
+        assertEquals(
+            "localhost",
+            VaultPreferencesManager.normalizeManualSaveException("localhost")
+        )
+        // Reject malformed schemes, spaces, and bare TLDs that would over-match subdomains
+        assertNull(VaultPreferencesManager.normalizeManualSaveException(""))
+        assertNull(VaultPreferencesManager.normalizeManualSaveException("https://"))
+        assertNull(VaultPreferencesManager.normalizeManualSaveException("de"))
+        assertNull(VaultPreferencesManager.normalizeManualSaveException("com"))
+        assertNull(VaultPreferencesManager.normalizeManualSaveException("androidapp://"))
+        assertNull(VaultPreferencesManager.normalizeManualSaveException("bad domain.com"))
+        assertNull(VaultPreferencesManager.normalizeManualSaveException(".amazon.de"))
 
         val exceptions = setOf("amazon.de", "androidapp://com.example.bank", "com.bare.pkg")
         assertTrue(VaultPreferencesManager.isOriginInSaveExceptions("amazon.de", "eu.weblibre.gecko", exceptions))

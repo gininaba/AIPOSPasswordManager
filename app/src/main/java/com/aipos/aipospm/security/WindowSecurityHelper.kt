@@ -51,6 +51,7 @@ object WindowSecurityHelper {
         runCatching {
             val taskDescription = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ActivityManager.TaskDescription.Builder()
+                    .setPrimaryColor(color)
                     .setBackgroundColor(color)
                     .build()
             } else {
