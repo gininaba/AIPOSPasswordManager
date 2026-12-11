@@ -1,7 +1,9 @@
 package com.aipos.aipospm
 
 import com.aipos.aipospm.autofill.AiposAutofillService
+import com.aipos.aipospm.autofill.AutofillAuthActivity
 import com.aipos.aipospm.autofill.AutofillMatcher
+import com.aipos.aipospm.autofill.AutofillSaveActivity
 import com.aipos.aipospm.autofill.AutofillStructureParser
 import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.ui.components.computeEdgeAutoScrollDelta
@@ -107,8 +109,21 @@ class AutofillAndDragFixesTest {
             )
         )
 
-        // Android Settings PIN once already saved -> suppress even on PIN re-entry / confirm screen
+        // Android Settings PIN verify/confirm once already saved -> suppress (no spam on unlock/remove)
         assertFalse(
+            AiposAutofillService.shouldAttachSaveInfo(
+                savePromptEnabled = true,
+                hasPasswordField = true,
+                hasMatches = true,
+                isNewPasswordFlow = false,
+                webDomain = null,
+                packageName = "com.android.settings"
+            )
+        )
+
+        // Android Settings explicit new/change PIN screen (e.g., ChooseLockPassword) -> allow SaveInfo
+        // so onSaveRequest can compare and prompt "Update PIN in AIPOS?" if the PIN changed
+        assertTrue(
             AiposAutofillService.shouldAttachSaveInfo(
                 savePromptEnabled = true,
                 hasPasswordField = true,
@@ -582,6 +597,195 @@ class AutofillAndDragFixesTest {
                 isOriginExcepted = true
             )
         )
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Issue #21 follow-up (rc.2): Bare 6-box type="text" Posteo fallback
+    //    & Settings new-PIN update flow
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun bareSixBoxPosteoFallback_detectsOnlyExactSixShortTextBoxesAndGatesOnTotp() {
+        fun plainBox(
+            focused: Boolean = false,
+            isNonLogin: Boolean = false,
+            isUsername: Boolean = false,
+            isPassword: Boolean = false,
+            textLen: Int = 0
+        ) = AutofillStructureParser.OtpCandidateDescriptor(
+            isFocused = focused,
+            isVisible = true,
+            isPassword = isPassword,
+            isUsername = isUsername,
+            isOtp = false,
+            isSingleCharOtpBox = false,
+            isNumericOrTel = false,
+            isEditableText = true,
+            isNonLogin = isNonLogin,
+            currentTextLength = textLen
+        )
+
+        // Exact Posteo GeckoView worst case: URL bar (nonLogin) + 6 bare type="text" boxes (box 1 focused, 0-1 char)
+        val posteoBareSixBoxes = listOf(
+            plainBox(isNonLogin = true),
+            plainBox(focused = true, textLen = 1),
+            plainBox(),
+            plainBox(),
+            plainBox(),
+            plainBox(),
+            plainBox()
+        )
+        assertEquals(
+            listOf(1, 2, 3, 4, 5, 6),
+            AutofillStructureParser.resolveBareSixBoxOtpIndices(
+                candidates = posteoBareSixBoxes,
+                hasVisiblePasswords = false
+            )
+        )
+
+        // Reject if any box has multi-char text (e.g. a real address/name form)
+        val multiCharSixBoxes = List(6) { i -> plainBox(focused = i == 0, textLen = if (i == 1) 4 else 0) }
+        assertEquals(
+            emptyList<Int>(),
+            AutofillStructureParser.resolveBareSixBoxOtpIndices(multiCharSixBoxes, hasVisiblePasswords = false)
+        )
+
+        // Reject if there are 7 form fields (not a 6-box OTP form)
+        val sevenFieldForm = List(7) { i -> plainBox(focused = i == 0) }
+        assertEquals(
+            emptyList<Int>(),
+            AutofillStructureParser.resolveBareSixBoxOtpIndices(sevenFieldForm, hasVisiblePasswords = false)
+        )
+
+        // Reject if a username/email field is present or password field is visible
+        val withUsername = listOf(plainBox(isUsername = true)) + List(6) { i -> plainBox(focused = i == 0) }
+        assertEquals(
+            emptyList<Int>(),
+            AutofillStructureParser.resolveBareSixBoxOtpIndices(withUsername, hasVisiblePasswords = false)
+        )
+        assertEquals(
+            emptyList<Int>(),
+            AutofillStructureParser.resolveBareSixBoxOtpIndices(posteoBareSixBoxes, hasVisiblePasswords = true)
+        )
+
+        // Gating in AiposAutofillService: tentative 6-box ONLY fires when site has a TOTP match or manual request
+        assertTrue(
+            AiposAutofillService.shouldServeOtpResponse(
+                isTentativeSixBoxOtp = true,
+                hasTotpMatches = true,
+                isManualRequest = false
+            )
+        )
+        assertTrue(
+            AiposAutofillService.shouldServeOtpResponse(
+                isTentativeSixBoxOtp = true,
+                hasTotpMatches = false,
+                isManualRequest = true
+            )
+        )
+        assertFalse(
+            AiposAutofillService.shouldServeOtpResponse(
+                isTentativeSixBoxOtp = true,
+                hasTotpMatches = false,
+                isManualRequest = false
+            )
+        )
+        // Confirmed (non-tentative) OTP screen still serves even without a TOTP match (for Vault picker chip)
+        assertTrue(
+            AiposAutofillService.shouldServeOtpResponse(
+                isTentativeSixBoxOtp = false,
+                hasTotpMatches = false,
+                isManualRequest = false
+            )
+        )
+    }
+
+    @Test
+    fun settingsNewPinScreenContext_distinguishesChooseFromConfirmAndPinFormatting() {
+        // ChooseLockPassword (Setting a new PIN in Android Settings) -> true
+        assertTrue(
+            AutofillStructureParser.isNewPasswordScreenContext(
+                activityClassName = "com.android.settings.password.ChooseLockPassword\$InternalActivity",
+                hasNewPasswordPageContext = false
+            )
+        )
+        assertTrue(
+            AutofillStructureParser.isNewPasswordScreenContext(
+                activityClassName = "com.android.settings.password.SetupChooseLockPassword",
+                hasNewPasswordPageContext = false
+            )
+        )
+        // Localized page headings when activity name is generic
+        assertTrue(AutofillStructureParser.isNewPasswordPageContextText("PIN festlegen"))
+        assertTrue(AutofillStructureParser.isNewPasswordPageContextText("Set a PIN"))
+        assertTrue(AutofillStructureParser.isNewPasswordPageContextText("Choose your PIN"))
+        assertTrue(AutofillStructureParser.isNewPasswordPageContextText("Neues Passwort"))
+        assertTrue(AutofillStructureParser.isNewPasswordPageContextText("Change password"))
+        assertFalse(AutofillStructureParser.isNewPasswordPageContextText("PIN bestätigen"))
+        assertFalse(AutofillStructureParser.isNewPasswordPageContextText("Re-enter your PIN"))
+        assertFalse(AutofillStructureParser.isNewPasswordPageContextText("Anmelden mit Passwort"))
+
+        // ConfirmLockPassword (Verifying/removing existing PIN) -> ALWAYS false, even if page text matched
+        assertFalse(
+            AutofillStructureParser.isNewPasswordScreenContext(
+                activityClassName = "com.android.settings.password.ConfirmLockPassword\$InternalActivity",
+                hasNewPasswordPageContext = true
+            )
+        )
+        assertFalse(
+            AutofillStructureParser.isNewPasswordScreenContext(
+                activityClassName = "com.android.settings.password.ConfirmDeviceCredentialActivity",
+                hasNewPasswordPageContext = true
+            )
+        )
+
+        // computeIsNewPasswordFlow propagates isNewPasswordScreen
+        assertTrue(
+            AutofillStructureParser.computeIsNewPasswordFlow(
+                targetIsNewPassword = false,
+                targetIsConfirmPassword = false,
+                hasConfirmPassword = false,
+                isNewPasswordScreen = true
+            )
+        )
+
+        // PIN credential wording detection
+        assertTrue(AutofillSaveActivity.isPinCredential("", "123456"))
+        assertTrue(AutofillSaveActivity.isPinCredential("", "0842"))
+        assertFalse(AutofillSaveActivity.isPinCredential("user@example.de", "123456"))
+        assertFalse(AutofillSaveActivity.isPinCredential("", "MyStr0ng!Pass"))
+        assertFalse(AutofillSaveActivity.isPinCredential("", "12"))
+    }
+
+    @Test
+    fun splitOtpSingleBoxDigitIndexAndFillValue_handlesIsolatedPosteoBoxes() {
+        // Posteo.de HTML ids/names: totp_token_1..totp_token_6
+        assertEquals(1, AutofillStructureParser.extractSplitOtpDigitIndex("totp_token_1"))
+        assertEquals(2, AutofillStructureParser.extractSplitOtpDigitIndex("totp_token_2"))
+        assertEquals(6, AutofillStructureParser.extractSplitOtpDigitIndex("totp_token_6"))
+        assertEquals(3, AutofillStructureParser.extractSplitOtpDigitIndex("otp-3"))
+        assertEquals(4, AutofillStructureParser.extractSplitOtpDigitIndex("digit4"))
+        assertEquals(5, AutofillStructureParser.extractSplitOtpDigitIndex("2fa_code_5"))
+        // Human labels
+        assertEquals(3, AutofillStructureParser.extractSplitOtpDigitIndex("Digit 3 of 6", isHumanLabel = true))
+        assertEquals(2, AutofillStructureParser.extractSplitOtpDigitIndex("Ziffer 2", isHumanLabel = true))
+
+        // Must NOT misclassify "2fa_code", unindexed names, or multi-digit suffixes
+        assertEquals(null, AutofillStructureParser.extractSplitOtpDigitIndex("totp_token"))
+        assertEquals(null, AutofillStructureParser.extractSplitOtpDigitIndex("2fa_code"))
+        assertEquals(null, AutofillStructureParser.extractSplitOtpDigitIndex("code_12"))
+        assertEquals(null, AutofillStructureParser.extractSplitOtpDigitIndex("totp_6digit"))
+
+        // resolveOtpFillValue: full 6-digit code for box 1 (or standard single input), exact N-th digit for boxes 2..6
+        assertEquals("405685", AutofillAuthActivity.resolveOtpFillValue("405685", 0))
+        assertEquals("405685", AutofillAuthActivity.resolveOtpFillValue("405685", 1))
+        assertEquals("0", AutofillAuthActivity.resolveOtpFillValue("405685", 2))
+        assertEquals("5", AutofillAuthActivity.resolveOtpFillValue("405685", 3))
+        assertEquals("6", AutofillAuthActivity.resolveOtpFillValue("405685", 4))
+        assertEquals("8", AutofillAuthActivity.resolveOtpFillValue("405685", 5))
+        assertEquals("5", AutofillAuthActivity.resolveOtpFillValue("405685", 6))
+        // Out-of-range index falls back cleanly to full code
+        assertEquals("405685", AutofillAuthActivity.resolveOtpFillValue("405685", 7))
     }
 }
 

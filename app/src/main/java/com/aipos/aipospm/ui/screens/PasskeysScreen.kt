@@ -228,17 +228,8 @@ fun PasskeysScreen(
                     Button(
                         onClick = {
                             MainActivity.setExpectingExternalActivity(true)
-                            try {
-                                val intent = Intent(Settings.ACTION_CREDENTIAL_PROVIDER).apply {
-                                    data = Uri.parse("package:${context.packageName}")
-                                }
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
-                                try {
-                                    context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                                } catch (_: Exception) {
-                                    MainActivity.setExpectingExternalActivity(false)
-                                }
+                            if (!com.aipos.aipospm.security.WindowSecurityHelper.openPasskeyProviderSettings(context)) {
+                                MainActivity.setExpectingExternalActivity(false)
                             }
                         },
                         shape = RoundedCornerShape(14.dp)

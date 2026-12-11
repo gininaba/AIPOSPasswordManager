@@ -18,6 +18,8 @@ data class ParsedAutofillStructure(
     val passwordId: AutofillId?,
     val confirmPasswordId: AutofillId? = null,
     val otpFieldIds: List<AutofillId> = emptyList(),
+    val isTentativeSixBoxOtp: Boolean = false,
+    val singleCharOtpBoxIndex: Int? = null,
     val webDomain: String?,
     val packageName: String?,
     val isNewPasswordFlow: Boolean = false,
@@ -93,6 +95,7 @@ object AutofillStructureParser {
         val isUsername: Boolean,
         val isOtp: Boolean,
         val isSingleCharOtpBox: Boolean,
+        val singleCharOtpBoxIndex: Int? = null,
         val isNumericOrTel: Boolean,
         val isEditableText: Boolean,
         val isNonLogin: Boolean,
@@ -103,7 +106,9 @@ object AutofillStructureParser {
     fun parse(structure: AssistStructure, isManualRequest: Boolean = false): ParsedAutofillStructure {
         var foundWebDomain: String? = null
         var hasOtpPageContext = false
+        var hasNewPasswordPageContext = false
         val packageName = structure.activityComponent?.packageName
+        val activityClassName = structure.activityComponent?.className
         val allowWebDomain = packageName != null && packageName in AutofillMatcher.TRUSTED_BROWSER_PACKAGES
         val rawCandidates = mutableListOf<CandidateNode>()
 
@@ -122,11 +127,16 @@ object AutofillStructureParser {
                     }
                 }
 
-                if (!hasOtpPageContext && isEffectivelyVisible) {
+                if (isEffectivelyVisible && (!hasOtpPageContext || !hasNewPasswordPageContext)) {
                     val textSnippet = node.text?.toString()?.takeIf { it.isNotBlank() }?.take(256)
                         ?: node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.take(256)
-                    if (textSnippet != null && isOtpPageContextText(textSnippet)) {
-                        hasOtpPageContext = true
+                    if (textSnippet != null) {
+                        if (!hasOtpPageContext && isOtpPageContextText(textSnippet)) {
+                            hasOtpPageContext = true
+                        }
+                        if (!hasNewPasswordPageContext && isNewPasswordPageContextText(textSnippet)) {
+                            hasNewPasswordPageContext = true
+                        }
                     }
                 }
 
@@ -168,6 +178,7 @@ object AutofillStructureParser {
                 val isNewPwd = if (isPwd) isNewPasswordField(node) else false
                 val isConfirmPwd = if (isPwd) isConfirmPasswordField(node) else false
                 val isSingleCharBox = if (isPwd) false else isSingleCharOtpBox(node)
+                val singleCharBoxIndex = if (isSingleCharBox) extractSingleCharOtpBoxIndex(node) else null
                 val isNumericOrTel = if (isPwd) false else isNumericOrTelInput(node)
                 val isUser = if (isPwd || isOtp || isSingleCharBox) false else isUsernameField(node)
                 val isEditable = isEditableTextField(node)
@@ -191,6 +202,7 @@ object AutofillStructureParser {
                             isUsername = isUser,
                             isOtp = isOtp,
                             isSingleCharOtpBox = isSingleCharBox,
+                            singleCharOtpBoxIndex = singleCharBoxIndex,
                             isNumericOrTel = isNumericOrTel,
                             isEditableText = isEditable,
                             isNonLogin = isNonLogin,
@@ -217,22 +229,23 @@ object AutofillStructureParser {
         val visiblePasswordCandidates = passwordCandidates.filter { it.isVisible }
 
         // Detect OTP / 2FA fields (single OTP input or split 4..8 digit boxes like eBay / Posteo)
+        val otpDescriptors = candidates.map {
+            OtpCandidateDescriptor(
+                isFocused = it.isFocused,
+                isVisible = it.isVisible,
+                isPassword = it.isPassword,
+                isUsername = it.isUsername,
+                isOtp = it.isOtp,
+                isSingleCharOtpBox = it.isSingleCharOtpBox,
+                isNumericOrTel = it.isNumericOrTel,
+                isEditableText = it.isEditableText,
+                isNonLogin = it.isNonLogin,
+                isLockedOtpSibling = it.isLockedOtpSibling,
+                currentTextLength = it.currentText?.length ?: 0
+            )
+        }
         val otpIndices = resolveOtpFieldIndices(
-            candidates = candidates.map {
-                OtpCandidateDescriptor(
-                    isFocused = it.isFocused,
-                    isVisible = it.isVisible,
-                    isPassword = it.isPassword,
-                    isUsername = it.isUsername,
-                    isOtp = it.isOtp,
-                    isSingleCharOtpBox = it.isSingleCharOtpBox,
-                    isNumericOrTel = it.isNumericOrTel,
-                    isEditableText = it.isEditableText,
-                    isNonLogin = it.isNonLogin,
-                    isLockedOtpSibling = it.isLockedOtpSibling,
-                    currentTextLength = it.currentText?.length ?: 0
-                )
-            },
+            candidates = otpDescriptors,
             hasOtpPageContext = hasOtpPageContext,
             hasVisiblePasswords = visiblePasswordCandidates.isNotEmpty()
         )
@@ -242,11 +255,23 @@ object AutofillStructureParser {
         // focused one of the OTP boxes), do not confuse OTP boxes with username/password login fields.
         val focusedIsOtp = focusedCandidate != null && focusedCandidate.autofillId in otpFieldIds
         if (otpFieldIds.isNotEmpty() && (visiblePasswordCandidates.isEmpty() || focusedIsOtp)) {
+            val singleBoxIndex = if (otpIndices.size == 1) {
+                val singleCandidate = candidates[otpIndices[0]]
+                if (singleCandidate.isSingleCharOtpBox) {
+                    singleCandidate.singleCharOtpBoxIndex ?: 1
+                } else {
+                    null
+                }
+            } else {
+                null
+            }
             return ParsedAutofillStructure(
                 usernameId = null,
                 passwordId = null,
                 confirmPasswordId = null,
                 otpFieldIds = otpFieldIds,
+                isTentativeSixBoxOtp = false,
+                singleCharOtpBoxIndex = singleBoxIndex,
                 webDomain = foundWebDomain,
                 packageName = packageName,
                 isNewPasswordFlow = false,
@@ -254,6 +279,31 @@ object AutofillStructureParser {
                 usernameText = null,
                 passwordText = null
             )
+        }
+
+        // Fallback for GeckoView/WebLibre split 6-box type="text" TOTP pages (e.g. posteo.de)
+        // when the browser strips htmlInfo attributes (autocomplete/maxlength/inputmode) and headings.
+        // Gated downstream in AiposAutofillService so it ONLY fires when the matched site has TOTP.
+        if (otpFieldIds.isEmpty() && visiblePasswordCandidates.isEmpty()) {
+            val bareSixBoxIndices = resolveBareSixBoxOtpIndices(
+                candidates = otpDescriptors,
+                hasVisiblePasswords = false
+            )
+            if (bareSixBoxIndices.size == 6) {
+                return ParsedAutofillStructure(
+                    usernameId = null,
+                    passwordId = null,
+                    confirmPasswordId = null,
+                    otpFieldIds = bareSixBoxIndices.map { candidates[it].autofillId },
+                    isTentativeSixBoxOtp = true,
+                    webDomain = foundWebDomain,
+                    packageName = packageName,
+                    isNewPasswordFlow = false,
+                    focusedId = focusedCandidate?.autofillId,
+                    usernameText = null,
+                    passwordText = null
+                )
+            }
         }
 
         var targetUsername: CandidateNode? = null
@@ -316,10 +366,15 @@ object AutofillStructureParser {
         }
 
         // Scope isNewPasswordFlow strictly to the active target form (ignores hidden sign-up/reset modals elsewhere in DOM)
+        val isNewPasswordScreen = targetPassword != null && isNewPasswordScreenContext(
+            activityClassName = activityClassName,
+            hasNewPasswordPageContext = hasNewPasswordPageContext
+        )
         val isNewPasswordFlow = computeIsNewPasswordFlow(
             targetIsNewPassword = targetPassword?.isNewPassword == true,
             targetIsConfirmPassword = targetPassword?.isConfirmPassword == true,
-            hasConfirmPassword = confirmPassword != null
+            hasConfirmPassword = confirmPassword != null,
+            isNewPasswordScreen = isNewPasswordScreen
         )
 
         return ParsedAutofillStructure(
@@ -529,6 +584,49 @@ object AutofillStructureParser {
             if (firstOtp != null) return listOf(firstOtp.index)
         }
         return emptyList()
+    }
+
+    /**
+     * Tentative fallback for GeckoView/WebLibre 6-box `<input type="text">` TOTP forms
+     * (e.g., posteo.de) where the browser strips `autocomplete="one-time-code"`, `maxlength="1"`,
+     * `inputmode="numeric"`, and page headings. Matches ONLY when the page has no visible password
+     * fields, no username fields, and exactly 6 visible short (`<= 1` char) editable inputs in a
+     * single contiguous run with one box focused. Callers MUST gate this behind a matching vault
+     * entry with a configured TOTP secret (or an explicit manual Autofill request).
+     */
+    internal fun resolveBareSixBoxOtpIndices(
+        candidates: List<OtpCandidateDescriptor>,
+        hasVisiblePasswords: Boolean
+    ): List<Int> {
+        if (hasVisiblePasswords) return emptyList()
+        val visibleIndexed = candidates.withIndex().filter { it.value.isVisible }
+        if (visibleIndexed.isEmpty()) return emptyList()
+
+        // Any visible username or password field disqualifies this as a bare 6-box TOTP screen.
+        if (visibleIndexed.any { it.value.isPassword || it.value.isUsername }) return emptyList()
+
+        // Count all non-search/non-chat visible inputs on screen; must be strictly 6 total.
+        val formInputs = visibleIndexed.filter {
+            !it.value.isNonLogin && (it.value.isEditableText || it.value.isLockedOtpSibling)
+        }
+        if (formInputs.size != 6) return emptyList()
+
+        // Require all 6 inputs to be contiguous among visible candidates, short (<= 1 char),
+        // with at least one enabled box and at least one focused box.
+        var currentRun = mutableListOf<IndexedValue<OtpCandidateDescriptor>>()
+        for (item in visibleIndexed) {
+            val v = item.value
+            if (!v.isNonLogin && (v.isEditableText || v.isLockedOtpSibling) && v.currentTextLength <= 1) {
+                currentRun.add(item)
+            } else {
+                if (currentRun.size == 6) break
+                currentRun = mutableListOf()
+            }
+        }
+        if (currentRun.size != 6) return emptyList()
+        val hasEnabled = currentRun.any { !it.value.isLockedOtpSibling }
+        val hasFocused = currentRun.any { it.value.isFocused }
+        return if (hasEnabled && hasFocused) currentRun.map { it.index } else emptyList()
     }
 
     private fun extractNodeText(node: AssistStructure.ViewNode): String? {
@@ -785,6 +883,43 @@ object AutofillStructureParser {
         return isSplitDigitLabel(idEntry) || isSplitDigitLabel(hint)
     }
 
+    private val TRAILING_OTP_BOX_INDEX_REGEX =
+        Regex("""(?:otp|totp|2fa|token|code|digit|ziffer|pin|box|input|char|field)[a-z0-9_\-\s]*?(?<![0-9])([1-8])$""")
+    private val LABEL_OTP_BOX_INDEX_REGEX =
+        Regex("""(?:digit|ziffer|box|field|position|character)\s*#?\s*([1-8])(?:\s|$|/)""")
+
+    /**
+     * Extracts a 1-based digit index (1..8) from an isolated single-character OTP box
+     * identifier or label (e.g., `totp_token_2` -> 2, `otp-6` -> 6, `Digit 3 of 6` -> 3).
+     * Never misclassifies `2fa_code` or multi-digit suffixes like `code_12`.
+     */
+    internal fun extractSplitOtpDigitIndex(value: String?, isHumanLabel: Boolean = false): Int? {
+        if (value.isNullOrBlank()) return null
+        val clean = value.trim().lowercase(Locale.ROOT)
+        val match = if (isHumanLabel) {
+            LABEL_OTP_BOX_INDEX_REGEX.find(clean)
+        } else {
+            TRAILING_OTP_BOX_INDEX_REGEX.find(clean)
+        }
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 1..8 }
+    }
+
+    private fun extractSingleCharOtpBoxIndex(node: AssistStructure.ViewNode): Int? {
+        val attrs = extractHtmlAttributes(node)
+        for ((key, value) in attrs) {
+            if (key == "id" || key == "name") {
+                extractSplitOtpDigitIndex(value, isHumanLabel = false)?.let { return it }
+            }
+        }
+        for ((key, value) in attrs) {
+            if (key == "aria-label" || key == "placeholder") {
+                extractSplitOtpDigitIndex(value, isHumanLabel = true)?.let { return it }
+            }
+        }
+        extractSplitOtpDigitIndex(node.idEntry, isHumanLabel = false)?.let { return it }
+        return extractSplitOtpDigitIndex(node.hint?.toString(), isHumanLabel = true)
+    }
+
     internal fun isSplitDigitLabel(value: String): Boolean {
         if (value.isBlank()) return false
         val clean = value.lowercase(Locale.ROOT)
@@ -875,12 +1010,50 @@ object AutofillStructureParser {
         return phraseKeywords.any { clean.contains(it) }
     }
 
+    internal fun isNewPasswordPageContextText(text: String): Boolean {
+        if (text.isBlank()) return false
+        val clean = text.lowercase(Locale.ROOT)
+        val phrases = listOf(
+            "set a pin", "set your pin", "choose a pin", "choose your pin",
+            "create a pin", "new pin", "change pin", "change your pin",
+            "pin festlegen", "pin wählen", "pin waehlen", "pin einrichten",
+            "neue pin", "neuen pin", "pin ändern", "pin aendern",
+            "set a password", "set your password", "choose a password", "choose your password",
+            "create a password", "new password", "change password", "change your password",
+            "passwort festlegen", "passwort wählen", "passwort waehlen",
+            "neues passwort", "passwort ändern", "passwort aendern",
+            "définir un code pin", "nouveau code pin", "nouveau mot de passe", "modifier le mot de passe",
+            "establecer un pin", "nuevo pin", "nueva contraseña", "cambiar contraseña"
+        )
+        return phrases.any { clean.contains(it) }
+    }
+
+    internal fun isNewPasswordScreenContext(
+        activityClassName: String?,
+        hasNewPasswordPageContext: Boolean
+    ): Boolean {
+        val cleanClass = activityClassName?.lowercase(Locale.ROOT).orEmpty()
+        // Never treat Android's verify/confirm-existing-credential screens as new-password flows
+        if (cleanClass.contains("confirmlock") || cleanClass.contains("confirmdevicecredential")) {
+            return false
+        }
+        if (cleanClass.contains("chooselockpassword") ||
+            cleanClass.contains("setnewpassword") ||
+            cleanClass.contains("changepassword") ||
+            cleanClass.contains("changepin")
+        ) {
+            return true
+        }
+        return hasNewPasswordPageContext
+    }
+
     internal fun computeIsNewPasswordFlow(
         targetIsNewPassword: Boolean,
         targetIsConfirmPassword: Boolean,
-        hasConfirmPassword: Boolean
+        hasConfirmPassword: Boolean,
+        isNewPasswordScreen: Boolean = false
     ): Boolean {
-        return targetIsNewPassword || targetIsConfirmPassword || hasConfirmPassword
+        return targetIsNewPassword || targetIsConfirmPassword || hasConfirmPassword || isNewPasswordScreen
     }
 
     internal fun isPasswordHtmlAttributeValue(key: String, value: String): Boolean {

@@ -1,6 +1,8 @@
 package com.aipos.aipospm
 
+import com.aipos.aipospm.autofill.AutofillMatcher
 import com.aipos.aipospm.passkey.CborEncoder
+import com.aipos.aipospm.passkey.CredentialRequestValidator
 import com.aipos.aipospm.passkey.WebAuthnCrypto
 import com.aipos.aipospm.ui.viewmodels.BackupPayload
 import com.aipos.aipospm.ui.viewmodels.PasskeyBackup
@@ -177,6 +179,113 @@ class WebAuthnPasskeyTest {
         // WebAuthn authData layout: rpIdHash (0..31), flags (32), signCount (33..36), aaguid (37..52)
         val embeddedAaguid = authData.copyOfRange(37, 53)
         assertEquals(WebAuthnCrypto.AIPOS_AAGUID_UUID, WebAuthnCrypto.formatAaguidUuid(embeddedAaguid))
+    }
+
+    @Test
+    fun testWebAuthnCallerOriginBindingAndSecurityGuards() {
+        val fakeHash = ByteArray(32) { 0x42 }
+        val fakeCert = "mock-app-signing-cert".toByteArray()
+
+        // 1. Privileged trusted browser (isOriginPopulated=true + clientDataHash) -> allowed
+        val chromeOrigin = CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+            callingPackageName = "com.android.chrome",
+            ownPackageName = "com.aipos.aipospm",
+            isOriginPopulated = true,
+            rpId = "github.com",
+            clientDataHash = fakeHash,
+            signingCertBytes = fakeCert
+        )
+        assertEquals("https://github.com", chromeOrigin)
+
+        // F-Droid browsers (Fennec, IronFox) are in TRUSTED_BROWSER_PACKAGES
+        assertTrue("org.mozilla.fennec_fdroid" in AutofillMatcher.TRUSTED_BROWSER_PACKAGES)
+        assertTrue("org.ironfoxoss.ironfox" in AutofillMatcher.TRUSTED_BROWSER_PACKAGES)
+
+        // 2. Signed native app (isOriginPopulated=false, clientDataHash=null) -> android:apk-key-hash origin
+        val nativeOrigin = CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+            callingPackageName = "com.github.android",
+            ownPackageName = "com.aipos.aipospm",
+            isOriginPopulated = false,
+            rpId = "github.com",
+            clientDataHash = null,
+            signingCertBytes = fakeCert
+        )
+        assertEquals(WebAuthnCrypto.computeAndroidApkOrigin(fakeCert), nativeOrigin)
+
+        // 3. CRITICAL: Unprivileged native app spoofing clientDataHash (isOriginPopulated=false) -> MUST REJECT
+        assertThrowsSecurityException {
+            CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+                callingPackageName = "com.evil.phish",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginPopulated = false,
+                rpId = "github.com",
+                clientDataHash = fakeHash,
+                signingCertBytes = fakeCert
+            )
+        }
+
+        // 4. Untrusted non-browser package even with isOriginPopulated=true -> MUST REJECT
+        assertThrowsSecurityException {
+            CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+                callingPackageName = "com.untrusted.webview",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginPopulated = true,
+                rpId = "github.com",
+                clientDataHash = fakeHash,
+                signingCertBytes = fakeCert
+            )
+        }
+
+        // 5. Missing native APK signing cert -> MUST REJECT (never fall back to https://$rpId)
+        assertThrowsSecurityException {
+            CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+                callingPackageName = "com.github.android",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginPopulated = false,
+                rpId = "github.com",
+                clientDataHash = null,
+                signingCertBytes = null
+            )
+        }
+
+        // 6. Self-package caller -> MUST REJECT
+        assertThrowsSecurityException {
+            CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+                callingPackageName = "com.aipos.aipospm",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginPopulated = false,
+                rpId = "github.com",
+                clientDataHash = null,
+                signingCertBytes = fakeCert
+            )
+        }
+
+        // 7. Malformed rpId (path/scheme/userinfo injection) -> MUST REJECT
+        assertFalse(CredentialRequestValidator.isValidWebAuthnRpId("https://github.com"))
+        assertFalse(CredentialRequestValidator.isValidWebAuthnRpId("github.com/evil"))
+        assertFalse(CredentialRequestValidator.isValidWebAuthnRpId("user@github.com"))
+        assertFalse(CredentialRequestValidator.isValidWebAuthnRpId("github.com:443"))
+        assertTrue(CredentialRequestValidator.isValidWebAuthnRpId("github.com"))
+        assertTrue(CredentialRequestValidator.isValidWebAuthnRpId("localhost"))
+        assertThrowsSecurityException {
+            CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+                callingPackageName = "com.android.chrome",
+                ownPackageName = "com.aipos.aipospm",
+                isOriginPopulated = true,
+                rpId = "evil.com/path",
+                clientDataHash = fakeHash,
+                signingCertBytes = fakeCert
+            )
+        }
+    }
+
+    private fun assertThrowsSecurityException(block: () -> Unit) {
+        try {
+            block()
+            org.junit.Assert.fail("Expected SecurityException")
+        } catch (_: SecurityException) {
+            // Expected
+        }
     }
 }
 

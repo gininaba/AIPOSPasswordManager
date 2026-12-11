@@ -64,7 +64,8 @@ data class AppSettingsBackup(
     val autofillSavePromptEnabled: Boolean? = null,
     val autofillSaveExceptions: List<String>? = null,
     val themeMode: String? = null,
-    val dynamicColorEnabled: Boolean? = null
+    val dynamicColorEnabled: Boolean? = null,
+    val startupSplashEnabled: Boolean? = null
 )
 
 @androidx.annotation.Keep
@@ -675,7 +676,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             autofillSavePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled(),
                             autofillSaveExceptions = vaultPrefs.getAutofillSaveExceptions().sorted(),
                             themeMode = vaultPrefs.getThemeMode().name,
-                            dynamicColorEnabled = vaultPrefs.isDynamicColorEnabled()
+                            dynamicColorEnabled = vaultPrefs.isDynamicColorEnabled(),
+                            startupSplashEnabled = vaultPrefs.isStartupSplashEnabled()
                         )
                     } else null
 
@@ -939,9 +941,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     settings.themeMode?.let { modeName ->
                         runCatching { com.aipos.aipospm.data.AppThemeMode.valueOf(modeName) }.getOrNull()?.let {
                             vaultPrefs.setThemeMode(it)
+                            com.aipos.aipospm.security.WindowSecurityHelper.applySystemNightMode(getApplication(), it)
                         }
                     }
                     settings.dynamicColorEnabled?.let { vaultPrefs.setDynamicColorEnabled(it) }
+                    settings.startupSplashEnabled?.let { vaultPrefs.setStartupSplashEnabled(it) }
                     refreshPreferencesFromStorage()
                 }
 

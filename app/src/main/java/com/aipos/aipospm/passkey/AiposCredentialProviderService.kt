@@ -29,6 +29,7 @@ import androidx.credentials.provider.PublicKeyCredentialEntry
 import com.aipos.aipospm.R
 import com.aipos.aipospm.autofill.AutofillMatcher
 import com.aipos.aipospm.data.AppDatabase
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.google.gson.JsonParser
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -50,12 +51,27 @@ class AiposCredentialProviderService : CredentialProviderService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val database by lazy { AppDatabase.getInstance(this) }
+    private val vaultPrefs by lazy { VaultPreferencesManager.getInstance(this) }
 
     override fun onBeginCreateCredentialRequest(
         request: BeginCreateCredentialRequest,
         cancellationSignal: CancellationSignal,
         callback: OutcomeReceiver<BeginCreateCredentialResponse, CreateCredentialException>
     ) {
+        val callingPackage = request.callingAppInfo?.packageName
+        if (callingPackage == this.packageName) {
+            callback.onResult(BeginCreateCredentialResponse.Builder().build())
+            return
+        }
+
+        if (request is BeginCreatePasswordCredentialRequest) {
+            if (!vaultPrefs.isAutofillSavePromptEnabled() ||
+                vaultPrefs.isAutofillSaveExcepted(null, callingPackage)
+            ) {
+                callback.onResult(BeginCreateCredentialResponse.Builder().build())
+                return
+            }
+        }
         val (action, requestCode, description) = when (request) {
             is BeginCreatePublicKeyCredentialRequest -> Triple(
                 PasskeyAuthActivity.ACTION_CREATE_PASSKEY,
@@ -169,6 +185,7 @@ class AiposCredentialProviderService : CredentialProviderService() {
                             if (callingApp.isOriginPopulated()) continue
 
                             val targetPackage = callingApp.packageName
+                            if (targetPackage == this@AiposCredentialProviderService.packageName) continue
                             val allPasswords = passwordDao.getActivePasswordsList()
                             val matches = AutofillMatcher.findMatches(
                                 entries = allPasswords,

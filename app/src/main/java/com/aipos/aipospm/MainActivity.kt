@@ -16,12 +16,14 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.aipos.aipospm.autofill.AutofillSessionCache
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.navigation.NavGraph
 import com.aipos.aipospm.navigation.Screen
 import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.WindowSecurityHelper
 import com.aipos.aipospm.ui.theme.AIPOSPasswordManagerTheme
+import com.aipos.aipospm.ui.theme.LocalIsDarkTheme
 import com.aipos.aipospm.ui.viewmodels.ApiKeyViewModel
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
 import com.aipos.aipospm.ui.viewmodels.CategoryViewModel
@@ -59,6 +61,11 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val vaultPrefs = VaultPreferencesManager.getInstance(this)
+        val initialThemeMode = vaultPrefs.getThemeMode()
+        WindowSecurityHelper.applyStartupSplashPreference(this, vaultPrefs.isStartupSplashEnabled())
+        WindowSecurityHelper.applySystemNightMode(this, initialThemeMode)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -75,11 +82,16 @@ class MainActivity : FragmentActivity() {
 
         val masterPasswordManager = MasterPasswordManager.getInstance(this)
         val canUseBiometric = biometricHelper.canAuthenticate(this)
+        val initialIsDark = WindowSecurityHelper.resolveEffectiveDarkTheme(
+            themeMode = initialThemeMode,
+            isSystemDark = WindowSecurityHelper.isSystemInDarkMode(this)
+        )
 
-        // Set initial window FLAG_SECURE & true-black Recent Apps background (#25)
+        // Set initial window FLAG_SECURE & theme-matched Recent Apps privacy background (#25 / #26)
         WindowSecurityHelper.applyScreenPrivacy(
             activity = this,
-            enabled = masterPasswordManager.isScreenSecurityEnabled()
+            enabled = masterPasswordManager.isScreenSecurityEnabled(),
+            isDarkTheme = initialIsDark
         )
 
         // Determine start destination
@@ -92,12 +104,14 @@ class MainActivity : FragmentActivity() {
             AIPOSPasswordManagerTheme {
                 val navController = rememberNavController()
                 val authState by authViewModel.uiState.collectAsStateWithLifecycle()
+                val isDarkTheme = LocalIsDarkTheme.current
                 val themeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
 
-                DisposableEffect(authState.isScreenSecurityEnabled, themeBackgroundArgb) {
+                DisposableEffect(authState.isScreenSecurityEnabled, isDarkTheme, themeBackgroundArgb) {
                     WindowSecurityHelper.applyScreenPrivacy(
                         activity = this@MainActivity,
                         enabled = authState.isScreenSecurityEnabled,
+                        isDarkTheme = isDarkTheme,
                         fallbackBackgroundColor = themeBackgroundArgb
                     )
                     onDispose { }

@@ -1,0 +1,6 @@
+v1.7.0 Stable:
+- Material 3 / Material You UI, System/Light/Dark themes, Dynamic Color, theme-matched splash & Recent Apps, and Startup Splash toggle
+- AES-256-GCM encrypted notes at rest (Room v8), 210k PBKDF2, zero-plaintext HMAC audit cache, overlay protection & 1-tap Lock
+- Local Key File Unlock (512-bit extensionless file + Verify diagnostics)
+- 100% offline Android 14+ Passkeys & Bitwarden JSON import
+- Autofill inline chips, 2-step & 6-box 2FA, PIN updates & Save Exceptions

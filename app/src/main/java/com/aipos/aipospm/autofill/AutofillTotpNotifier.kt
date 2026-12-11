@@ -66,7 +66,12 @@ object AutofillTotpNotifier {
         return true
     }
 
-    suspend fun copyCodeWithToast(context: Context, code: String) {
+    suspend fun copyCodeWithToast(
+        context: Context,
+        code: String,
+        showToast: Boolean = true,
+        isSingleCharFirstBox: Boolean = false
+    ) {
         val appContext = context.applicationContext ?: context
         withContext(Dispatchers.Main) {
             ClipboardHelper.copyAndScheduleClear(
@@ -75,11 +80,18 @@ object AutofillTotpNotifier {
                 text = code,
                 customDelayMillis = TOTP_CLIPBOARD_CLEAR_DELAY_MS
             )
-            Toast.makeText(
-                appContext,
-                "2FA code copied to clipboard (60s)",
-                Toast.LENGTH_SHORT
-            ).show()
+            if (showToast) {
+                val message = if (isSingleCharFirstBox) {
+                    "2FA code copied (60s) — long-press box 1 → Paste to fill all 6 digits"
+                } else {
+                    "2FA code copied to clipboard (60s)"
+                }
+                Toast.makeText(
+                    appContext,
+                    message,
+                    if (isSingleCharFirstBox) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 }

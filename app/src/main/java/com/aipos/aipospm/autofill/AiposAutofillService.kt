@@ -143,6 +143,20 @@ class AiposAutofillService : AutofillService() {
                 val isOtpOnlyScreen = parsed.otpFieldIds.isNotEmpty() && parsed.passwordId == null
 
                 if (isOtpOnlyScreen) {
+                    val hasTotpMatches = matches.any {
+                        !it.encryptedTotpSecret.isNullOrBlank() && !it.totpIv.isNullOrBlank()
+                    }
+                    if (!shouldServeOtpResponse(
+                            isTentativeSixBoxOtp = parsed.isTentativeSixBoxOtp,
+                            hasTotpMatches = hasTotpMatches,
+                            isManualRequest = isManualRequest
+                        )
+                    ) {
+                        if (!cancellationSignal.isCanceled) {
+                            runCatching { callback.onSuccess(null) }
+                        }
+                        return@launch
+                    }
                     populateOtpDatasets(
                         responseBuilder = responseBuilder,
                         parsed = parsed,
@@ -242,6 +256,7 @@ class AiposAutofillService : AutofillService() {
                 usernameId = null,
                 passwordId = null,
                 otpFieldIds = parsed.otpFieldIds,
+                singleCharOtpBoxIndex = parsed.singleCharOtpBoxIndex ?: 0,
                 webDomain = parsed.webDomain,
                 targetPackageName = parsed.packageName,
                 entryTitle = match.title,
@@ -284,6 +299,7 @@ class AiposAutofillService : AutofillService() {
             usernameId = null,
             passwordId = null,
             otpFieldIds = parsed.otpFieldIds,
+            singleCharOtpBoxIndex = parsed.singleCharOtpBoxIndex ?: 0,
             webDomain = parsed.webDomain,
             targetPackageName = parsed.packageName,
             requestCode = REQUEST_CODE_PICKER
@@ -318,8 +334,11 @@ class AiposAutofillService : AutofillService() {
                 !parsed.packageName.isNullOrBlank() &&
                 parsed.packageName in AutofillMatcher.TRUSTED_BROWSER_PACKAGES
 
+        val isSystemPinPackage = !parsed.packageName.isNullOrBlank() &&
+            parsed.packageName in SYSTEM_PIN_PACKAGES
+
         val shouldOfferSuggestPassword =
-            parsed.passwordId != null && (
+            parsed.passwordId != null && !isSystemPinPackage && (
                 parsed.isNewPasswordFlow ||
                     (matches.isEmpty() && !isTrustedBrowserMissingDomain)
                 )
@@ -654,10 +673,27 @@ class AiposAutofillService : AutofillService() {
         )
 
         /**
+         * Gates tentative bare 6-box `<input type="text">` OTP detections (used when GeckoView
+         * strips `autocomplete="one-time-code"` / `maxlength="1"` / `inputmode="numeric"` on sites
+         * like posteo.de) so they ONLY trigger when the matched site has a TOTP-configured entry
+         * in AIPOS or the user explicitly triggered a manual Autofill request.
+         */
+        internal fun shouldServeOtpResponse(
+            isTentativeSixBoxOtp: Boolean,
+            hasTotpMatches: Boolean,
+            isManualRequest: Boolean
+        ): Boolean {
+            if (!isTentativeSixBoxOtp) return true
+            return hasTotpMatches || isManualRequest
+        }
+
+        /**
          * Determines whether SaveInfo should be attached to a FillResponse.
          * Suppresses save prompts inside AIPOS itself, for user-excluded sites/apps,
          * on already-saved credentials, unknown browser contexts (missing webDomain),
-         * and OS settings PIN flows once an entry already exists.
+         * and OS settings PIN verification/confirm screens once saved (while still
+         * allowing explicit new/change PIN screens like ChooseLockPassword so onSaveRequest
+         * can compare the submitted PIN and prompt "Update PIN in AIPOS?" if it changed).
          */
         internal fun shouldAttachSaveInfo(
             savePromptEnabled: Boolean,
@@ -677,8 +713,7 @@ class AiposAutofillService : AutofillService() {
                     packageName in AutofillMatcher.TRUSTED_BROWSER_PACKAGES
             if (isTrustedBrowserMissingDomain) return false
 
-            // For OS Settings / SystemUI PIN screens, once saved, never spam Save prompts on verify/remove/re-set
-            if (hasMatches && !packageName.isNullOrBlank() && packageName in SYSTEM_PIN_PACKAGES) {
+            if (hasMatches && !isNewPasswordFlow && !packageName.isNullOrBlank() && packageName in SYSTEM_PIN_PACKAGES) {
                 return false
             }
 

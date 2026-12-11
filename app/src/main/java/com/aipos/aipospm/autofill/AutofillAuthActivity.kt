@@ -120,6 +120,7 @@ class AutofillAuthActivity : FragmentActivity() {
         const val EXTRA_PASSWORD_ID = "com.aipos.aipospm.autofill.PASSWORD_ID"
         const val EXTRA_CONFIRM_PASSWORD_ID = "com.aipos.aipospm.autofill.CONFIRM_PASSWORD_ID"
         const val EXTRA_OTP_IDS = "com.aipos.aipospm.autofill.OTP_IDS"
+        const val EXTRA_OTP_SINGLE_BOX_INDEX = "com.aipos.aipospm.autofill.OTP_SINGLE_BOX_INDEX"
         const val EXTRA_WEB_DOMAIN = "com.aipos.aipospm.autofill.WEB_DOMAIN"
         const val EXTRA_TARGET_PACKAGE = "com.aipos.aipospm.autofill.TARGET_PACKAGE"
         const val EXTRA_PREFILL_USERNAME = "com.aipos.aipospm.autofill.PREFILL_USERNAME"
@@ -134,6 +135,7 @@ class AutofillAuthActivity : FragmentActivity() {
             passwordId: AutofillId?,
             confirmPasswordId: AutofillId? = null,
             otpFieldIds: List<AutofillId> = emptyList(),
+            singleCharOtpBoxIndex: Int = 0,
             webDomain: String? = null,
             targetPackageName: String? = null,
             prefillUsername: String? = null,
@@ -150,6 +152,9 @@ class AutofillAuthActivity : FragmentActivity() {
                 if (otpFieldIds.isNotEmpty()) {
                     putParcelableArrayListExtra(EXTRA_OTP_IDS, ArrayList(otpFieldIds))
                 }
+                if (singleCharOtpBoxIndex > 0) {
+                    putExtra(EXTRA_OTP_SINGLE_BOX_INDEX, singleCharOtpBoxIndex)
+                }
                 putExtra(EXTRA_WEB_DOMAIN, webDomain)
                 putExtra(EXTRA_TARGET_PACKAGE, targetPackageName)
                 putExtra(EXTRA_PREFILL_USERNAME, prefillUsername)
@@ -162,6 +167,20 @@ class AutofillAuthActivity : FragmentActivity() {
                 intent,
                 PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE
             ).intentSender
+        }
+
+        /**
+         * Resolves the text value to inject into a single OTP AutofillId.
+         * When a browser isolates split `maxlength="1"` boxes into separate 1-child forms
+         * (e.g., `posteo.de` `totp_token_2`..`totp_token_6`), injects the exact N-th digit
+         * for boxes 2..8 while keeping the full 6-digit code on box 1 (so sites whose JS
+         * splits `oninput` values fill all 6 boxes in 1 tap).
+         */
+        internal fun resolveOtpFillValue(code: String, singleCharOtpBoxIndex: Int): String {
+            if (singleCharOtpBoxIndex in 2..code.length) {
+                return code[singleCharOtpBoxIndex - 1].toString()
+            }
+            return code
         }
     }
 
@@ -193,6 +212,7 @@ class AutofillAuthActivity : FragmentActivity() {
         var passwordId: AutofillId? = getParcelableCompat(EXTRA_PASSWORD_ID)
         var confirmPasswordId: AutofillId? = getParcelableCompat(EXTRA_CONFIRM_PASSWORD_ID)
         var otpFieldIds: List<AutofillId> = getParcelableArrayListCompat(EXTRA_OTP_IDS)
+        var singleCharOtpBoxIndex: Int = intent.getIntExtra(EXTRA_OTP_SINGLE_BOX_INDEX, 0)
 
         if (usernameId == null && passwordId == null && otpFieldIds.isEmpty()) {
             val structure: AssistStructure? = getParcelableCompat(AutofillManager.EXTRA_ASSIST_STRUCTURE)
@@ -202,6 +222,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 passwordId = parsed.passwordId
                 confirmPasswordId = parsed.confirmPasswordId
                 otpFieldIds = parsed.otpFieldIds
+                singleCharOtpBoxIndex = parsed.singleCharOtpBoxIndex ?: 0
                 if (webDomain.isNullOrBlank()) webDomain = parsed.webDomain
                 if (targetPackage.isNullOrBlank()) targetPackage = parsed.packageName
             }
@@ -235,13 +256,14 @@ class AutofillAuthActivity : FragmentActivity() {
                     passwordId = passwordId,
                     confirmPasswordId = confirmPasswordId,
                     otpFieldIds = otpFieldIds,
+                    singleCharOtpBoxIndex = singleCharOtpBoxIndex,
                     onDismiss = {
                         setResult(Activity.RESULT_CANCELED)
                         finish()
                     },
                     onCredentialSelected = { entry ->
                         if (isOtpOnlyFlow && otpFieldIds.isNotEmpty()) {
-                            fulfillOtp(entry, otpFieldIds, webDomain, targetPackage)
+                            fulfillOtp(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage)
                         } else {
                             fulfillAutofill(entry, usernameId, passwordId, webDomain, targetPackage)
                         }
@@ -300,6 +322,7 @@ class AutofillAuthActivity : FragmentActivity() {
         passwordId: AutofillId?,
         confirmPasswordId: AutofillId?,
         otpFieldIds: List<AutofillId>,
+        singleCharOtpBoxIndex: Int,
         onDismiss: () -> Unit,
         onCredentialSelected: (PasswordEntry) -> Unit,
         onUseGeneratedPassword: (title: String, username: String, password: String) -> Unit
@@ -333,7 +356,7 @@ class AutofillAuthActivity : FragmentActivity() {
                             }
                             if (entry != null) {
                                 if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
-                                    fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = true)
+                                    fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                 } else {
                                     fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
                                 }
@@ -370,7 +393,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 val entry = database.passwordDao().getActivePasswordByIdSync(targetEntryId)
                 if (entry != null) {
                     if (initialMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
-                        fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = fromRealAuth)
+                        fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = fromRealAuth)
                     } else {
                         fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth)
                     }
@@ -527,7 +550,7 @@ class AutofillAuthActivity : FragmentActivity() {
                                                 }
                                                 if (entry != null) {
                                                     if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
-                                                        fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = true)
+                                                        fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                                     } else {
                                                         fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
                                                     }
@@ -1182,11 +1205,12 @@ class AutofillAuthActivity : FragmentActivity() {
     private fun fulfillOtp(
         entry: PasswordEntry,
         otpFieldIds: List<AutofillId>,
+        singleCharOtpBoxIndex: Int,
         webDomain: String?,
         targetPackage: String?
     ) {
         lifecycleScope.launch {
-            fulfillOtpSuspend(entry, otpFieldIds, webDomain, targetPackage, fromRealAuth = true)
+            fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
         }
     }
 
@@ -1194,6 +1218,7 @@ class AutofillAuthActivity : FragmentActivity() {
     private suspend fun fulfillOtpSuspend(
         entry: PasswordEntry,
         otpFieldIds: List<AutofillId>,
+        singleCharOtpBoxIndex: Int,
         webDomain: String?,
         targetPackage: String?,
         fromRealAuth: Boolean
@@ -1222,7 +1247,8 @@ class AutofillAuthActivity : FragmentActivity() {
 
         val datasetBuilder = Dataset.Builder()
         if (otpFieldIds.size == 1) {
-            datasetBuilder.setValue(otpFieldIds[0], AutofillValue.forText(code))
+            val fillValue = resolveOtpFillValue(code, singleCharOtpBoxIndex)
+            datasetBuilder.setValue(otpFieldIds[0], AutofillValue.forText(fillValue))
         } else {
             val fillCount = minOf(otpFieldIds.size, code.length)
             for (i in 0 until fillCount) {
@@ -1234,7 +1260,14 @@ class AutofillAuthActivity : FragmentActivity() {
         if (fromRealAuth) {
             AutofillSessionCache.recordAuthenticatedFill(entry.id, webDomain, targetPackage)
         }
-        AutofillTotpNotifier.copyCodeWithToast(applicationContext, code)
+        val showPasteHint = otpFieldIds.size == 1 && singleCharOtpBoxIndex == 1
+        val showToast = !(otpFieldIds.size == 1 && singleCharOtpBoxIndex >= 2)
+        AutofillTotpNotifier.copyCodeWithToast(
+            context = applicationContext,
+            code = code,
+            showToast = showToast,
+            isSingleCharFirstBox = showPasteHint
+        )
 
         val replyIntent = Intent().apply {
             putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, datasetBuilder.build())

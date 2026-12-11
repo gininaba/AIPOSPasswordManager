@@ -81,6 +81,7 @@ import com.aipos.aipospm.autofill.AutofillTotpNotifier
 import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.PasskeyEntry
 import com.aipos.aipospm.data.PasswordEntry
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.WindowSecurityHelper
@@ -90,6 +91,7 @@ import com.google.gson.JsonParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * Pure validator enforcing strict caller and relying-party binding before returning
@@ -114,6 +116,20 @@ internal object CredentialRequestValidator {
         ).isNotEmpty()
     }
 
+    private val VALID_RP_ID_REGEX = Regex(
+        "^(?:localhost|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9])$"
+    )
+
+    /**
+     * Validates that a WebAuthn Relying Party ID is a clean domain/host identifier with no
+     * scheme, path, port, userinfo, whitespace, or control characters.
+     */
+    fun isValidWebAuthnRpId(rpId: String?): Boolean {
+        val clean = rpId?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        if (clean.isEmpty() || clean.length > 253) return false
+        return VALID_RP_ID_REGEX.matches(clean)
+    }
+
     /**
      * Ensures the requested WebAuthn rpId is non-blank and matches the stored passkey's rpId
      * (case-insensitive) before signing an assertion.
@@ -125,7 +141,50 @@ internal object CredentialRequestValidator {
         val cleanRequested = requestedRpId?.trim().orEmpty()
         val cleanStored = storedRpId.trim()
         if (cleanRequested.isEmpty() || cleanStored.isEmpty()) return false
+        if (!isValidWebAuthnRpId(cleanRequested)) return false
         return cleanRequested.equals(cleanStored, ignoreCase = true)
+    }
+
+    /**
+     * Enforces Android 14+ CredentialManager caller and origin binding for WebAuthn passkeys:
+     * - Rejects self-package requests and malformed rpIds.
+     * - Allows `clientDataHash` / web origin ONLY when the OS confirmed `isOriginPopulated == true`
+     *   (CREDENTIAL_MANAGER_SET_ORIGIN) AND the caller is in [AutofillMatcher.TRUSTED_BROWSER_PACKAGES].
+     * - For native app callers (`isOriginPopulated == false`), strictly rejects any supplied
+     *   `clientDataHash` and requires a valid APK signing certificate (`android:apk-key-hash:...`),
+     *   never falling back to `"https://$rpId"`.
+     */
+    fun validateAndResolveWebAuthnOrigin(
+        callingPackageName: String?,
+        ownPackageName: String,
+        isOriginPopulated: Boolean,
+        rpId: String?,
+        clientDataHash: ByteArray?,
+        signingCertBytes: ByteArray?
+    ): String {
+        val cleanPkg = callingPackageName?.trim().orEmpty()
+        if (cleanPkg.isEmpty() || cleanPkg == ownPackageName) {
+            throw SecurityException("Unauthorized passkey caller")
+        }
+        if (!isValidWebAuthnRpId(rpId)) {
+            throw SecurityException("Invalid WebAuthn rpId")
+        }
+        val normalizedRpId = rpId!!.trim().lowercase(Locale.ROOT)
+
+        if (clientDataHash != null || isOriginPopulated) {
+            if (!isOriginPopulated) {
+                throw SecurityException("Unprivileged caller cannot supply clientDataHash")
+            }
+            if (cleanPkg !in AutofillMatcher.TRUSTED_BROWSER_PACKAGES) {
+                throw SecurityException("Untrusted browser cannot supply web origin or clientDataHash")
+            }
+            return "https://$normalizedRpId"
+        }
+
+        if (signingCertBytes == null || signingCertBytes.isEmpty()) {
+            throw SecurityException("Unable to verify calling app signing certificate")
+        }
+        return WebAuthnCrypto.computeAndroidApkOrigin(signingCertBytes)
     }
 }
 
@@ -456,6 +515,13 @@ class PasskeyAuthActivity : FragmentActivity() {
         try {
             withContext(Dispatchers.IO) {
                 val targetPackage = providerRequest.callingAppInfo.packageName
+                if (targetPackage == this@PasskeyAuthActivity.packageName) {
+                    throw SecurityException("Cannot save credentials from AIPOS itself")
+                }
+                val vaultPrefs = VaultPreferencesManager.getInstance(this@PasskeyAuthActivity)
+                if (vaultPrefs.isAutofillSaveExcepted(null, targetPackage)) {
+                    throw SecurityException("Saving passwords is excluded for this app")
+                }
                 val appLabel = AutofillMatcher.resolveAppLabel(this@PasskeyAuthActivity, targetPackage)
                 val title = AutofillMatcher.deriveDefaultTitle(
                     webDomain = null,
@@ -514,7 +580,8 @@ class PasskeyAuthActivity : FragmentActivity() {
             } ?: throw IllegalStateException("Selected password is no longer available")
 
             val callingApp = providerRequest.callingAppInfo
-            if (!CredentialRequestValidator.isPasswordCallerAuthorized(
+            if (callingApp.packageName == this@PasskeyAuthActivity.packageName ||
+                !CredentialRequestValidator.isPasswordCallerAuthorized(
                     entry = entry,
                     callingPackageName = callingApp.packageName,
                     isOriginPopulated = callingApp.isOriginPopulated()
@@ -562,6 +629,7 @@ class PasskeyAuthActivity : FragmentActivity() {
 
                 val rpId = rpObj?.getStringOrNull("id")?.trim()
                     ?: throw IllegalArgumentException("Missing rp.id in WebAuthn request")
+                val origin = resolveOrigin(providerRequest.callingAppInfo, rpId, createRequest.clientDataHash)
                 val rpName = rpObj.getStringOrNull("name")?.trim().orEmpty().ifBlank { rpId }
                 val userId = userObj?.getStringOrNull("id")?.trim()
                     ?: throw IllegalArgumentException("Missing user.id in WebAuthn request")
@@ -573,7 +641,6 @@ class PasskeyAuthActivity : FragmentActivity() {
                 val generated = WebAuthnCrypto.generatePasskeyKeyPair()
                 val (encryptedKey, iv) = cryptoManager.encrypt(generated.pkcs8PrivateKeyBase64)
 
-                val origin = resolveOrigin(providerRequest.callingAppInfo, rpId, createRequest.clientDataHash)
                 val responseJson = WebAuthnCrypto.createRegistrationResponseJson(
                     generated = generated,
                     rpId = rpId,
@@ -677,16 +744,21 @@ class PasskeyAuthActivity : FragmentActivity() {
         rpId: String,
         clientDataHash: ByteArray?
     ): String {
-        if (clientDataHash != null) {
-            return "https://$rpId"
-        }
-        val signers = callingAppInfo.signingInfo.apkContentsSigners
-        val firstCert = signers?.firstOrNull()?.toByteArray()
-        return if (firstCert != null) {
-            WebAuthnCrypto.computeAndroidApkOrigin(firstCert)
+        val signingInfo = callingAppInfo.signingInfo
+        val signers = if (signingInfo.hasMultipleSigners()) {
+            signingInfo.apkContentsSigners
         } else {
-            "https://$rpId"
+            signingInfo.signingCertificateHistory ?: signingInfo.apkContentsSigners
         }
+        val firstCert = signers?.firstOrNull()?.toByteArray()
+        return CredentialRequestValidator.validateAndResolveWebAuthnOrigin(
+            callingPackageName = callingAppInfo.packageName,
+            ownPackageName = packageName,
+            isOriginPopulated = callingAppInfo.isOriginPopulated(),
+            rpId = rpId,
+            clientDataHash = clientDataHash,
+            signingCertBytes = firstCert
+        )
     }
 
     private fun promptBiometric(

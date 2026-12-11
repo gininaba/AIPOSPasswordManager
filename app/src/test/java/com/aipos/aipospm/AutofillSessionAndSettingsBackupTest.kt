@@ -2,9 +2,11 @@ package com.aipos.aipospm
 
 import com.aipos.aipospm.autofill.AutofillSessionCache
 import com.aipos.aipospm.autofill.AutofillTotpNotifier
+import com.aipos.aipospm.data.AppThemeMode
 import com.aipos.aipospm.data.ReleaseChangelogCatalog
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.TotpHelper
+import com.aipos.aipospm.security.WindowSecurityHelper
 import com.aipos.aipospm.ui.viewmodels.AppSettingsBackup
 import com.aipos.aipospm.ui.viewmodels.BackupPayload
 import com.google.gson.Gson
@@ -142,7 +144,8 @@ class AutofillSessionAndSettingsBackupTest {
             autofillSavePromptEnabled = true,
             autofillSaveExceptions = listOf("amazon.de", "androidapp://com.example.bank"),
             themeMode = "DARK",
-            dynamicColorEnabled = false
+            dynamicColorEnabled = false,
+            startupSplashEnabled = false
         )
         val payloadV8 = BackupPayload(
             version = 8,
@@ -164,6 +167,7 @@ class AutofillSessionAndSettingsBackupTest {
         assertEquals(listOf("amazon.de", "androidapp://com.example.bank"), parsedV8.appSettings?.autofillSaveExceptions)
         assertEquals("DARK", parsedV8.appSettings?.themeMode)
         assertEquals(false, parsedV8.appSettings?.dynamicColorEnabled)
+        assertEquals(false, parsedV8.appSettings?.startupSplashEnabled)
 
         // Legacy v7 backup without appSettings must deserialize cleanly with null appSettings
         val legacyV7Json = """{"version":7,"categories":[],"passwords":[],"apiKeys":[],"passkeys":[]}"""
@@ -181,12 +185,14 @@ class AutofillSessionAndSettingsBackupTest {
         assertFalse(VaultPreferencesManager.shouldShowWhatsNew(lastSeenVersionCode = -1, currentVersionCode = 0))
 
         val latest = ReleaseChangelogCatalog.latestRelease()
-        assertEquals("1.7.0-rc.1", latest.versionName)
+        assertEquals("1.7.0", latest.versionName)
         assertTrue(latest.highlights.isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.historicalReleases().isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.GITHUB_RELEASES_URL.startsWith("https://github.com/"))
         assertTrue(ReleaseChangelogCatalog.FDROID_URL.startsWith("https://f-droid.org/"))
         assertTrue(ReleaseChangelogCatalog.OBTAINIUM_DEEPLINK_URL.startsWith("obtainium://add/https://github.com/"))
+        assertTrue(ReleaseChangelogCatalog.GITHUB_SPONSORS_URL.startsWith("https://github.com/sponsors/"))
+        assertTrue(ReleaseChangelogCatalog.BUY_ME_A_COFFEE_URL.startsWith("https://buymeacoffee.com/"))
     }
 
     @Test
@@ -228,6 +234,19 @@ class AutofillSessionAndSettingsBackupTest {
         assertTrue(VaultPreferencesManager.isOriginInSaveExceptions(null, "com.example.bank", exceptions))
         assertTrue(VaultPreferencesManager.isOriginInSaveExceptions(null, "com.bare.pkg", exceptions))
         assertFalse(VaultPreferencesManager.isOriginInSaveExceptions(null, "com.other.app", exceptions))
+    }
+
+    @Test
+    fun testThemeAwarePrivacyCardAndEffectiveDarkThemeResolution() {
+        assertTrue(WindowSecurityHelper.resolveEffectiveDarkTheme(AppThemeMode.DARK, isSystemDark = false))
+        assertTrue(WindowSecurityHelper.resolveEffectiveDarkTheme(AppThemeMode.DARK, isSystemDark = true))
+        assertFalse(WindowSecurityHelper.resolveEffectiveDarkTheme(AppThemeMode.LIGHT, isSystemDark = true))
+        assertFalse(WindowSecurityHelper.resolveEffectiveDarkTheme(AppThemeMode.LIGHT, isSystemDark = false))
+        assertTrue(WindowSecurityHelper.resolveEffectiveDarkTheme(AppThemeMode.SYSTEM, isSystemDark = true))
+        assertFalse(WindowSecurityHelper.resolveEffectiveDarkTheme(AppThemeMode.SYSTEM, isSystemDark = false))
+
+        assertEquals(android.graphics.Color.BLACK, WindowSecurityHelper.resolvePrivacyCardColor(isDarkTheme = true))
+        assertEquals(android.graphics.Color.WHITE, WindowSecurityHelper.resolvePrivacyCardColor(isDarkTheme = false))
     }
 }
 

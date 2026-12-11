@@ -142,15 +142,15 @@ AIPOS Password Manager proactively audits your credentials 100% offline to keep 
 
 1. **1-Tap Manual Lock**:
    - Tap the **Lock** icon next to Settings in the top bar of the Home screen to lock your vault immediately at any time.
-2. **Screen Privacy (`FLAG_SECURE`), True-Black Recents & Overlay Protection**:
+2. **Screen Privacy (`FLAG_SECURE`), Theme-Matched Recents & Overlay Protection**:
    - Located in **Settings > Security > Screen Privacy** (enabled by default).
-   - Blocks screenshots and screen recordings, renders a **true-black (`#000000`) privacy card** in Android's Recent Apps overview, hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking.
+   - Blocks screenshots and screen recordings, renders a **theme-matched privacy card** in Android's Recent Apps overview (true-black `#000000` in Dark mode, clean white `#FFFFFF` in Light mode), hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking.
    - You can temporarily toggle Screen Privacy off in Settings if you need to take a screenshot.
 3. **Biometric & Auto-Lock Timers**:
    - Configure automatic lock timers (**Immediately**, **1 Minute**, **5 Minutes**, **10 Minutes**, or **Never**).
    - Require `BIOMETRIC_STRONG`, Master Password, or Local Key File on app resume.
-4. **Appearance & Material You**:
-   - Under **Settings > Appearance**, choose **System / Light / Dark** theme mode and toggle **Dynamic Color** wallpaper accents on Android 12+.
+4. **Appearance, Material You & Startup Splash Screen**:
+   - Under **Settings > Appearance**, choose **System / Light / Dark** theme mode (which also updates the cold-start splash screen and Recent Apps privacy card), toggle **Dynamic Color** wallpaper accents on Android 12+, and toggle **Startup Splash Screen** off if you prefer an instant blank launch without the logo animation.
 5. **Incognito Keyboard**:
    - AIPOS automatically requests `IME_FLAG_NO_PERSONALIZED_LEARNING` across inputs so keyboards never learn or suggest your vault secrets.
 6. **Zero-Permission Update Tools & What's New**:
@@ -171,10 +171,10 @@ Fill usernames, passwords, 2FA TOTP codes, and WebAuthn Passkeys into mobile app
    - On Android 11+, matching entries appear directly as inline chips in your keyboard (`Gboard`, `Samsung Keyboard`, `SwiftKey`, `HeliBoard`, etc.) across browsers (Chrome, Firefox, Brave, **WebLibre**) and native apps.
    - Tap a suggestion and authenticate with Biometrics, Master Password, or your Local Key File to fill instantly.
    - **Seamless 2-Step Logins**: A domain-scoped **45-second** grace cache carries your unlocked session smoothly from Step 1 (email/username) to Step 2 (**`Password • <Site>`**) without asking you to unlock twice.
-   - **Direct 2FA / TOTP Fill**: Supports both single-field and **6-box split numeric** TOTP screens (such as `ebay.de`, `paypal.de`, and `posteo.de`).
+   - **Direct 2FA / TOTP Fill**: Supports both single-field and **6-box split numeric** TOTP screens (such as `ebay.de`, `paypal.de`, and `posteo.de`), including per-box digit filling on browser-isolated `maxlength="1"` boxes plus 60-second clipboard copy with paste guidance.
    - **Inline Password Generation**: Registration and password-change forms offer a 1-tap **Suggest strong password** chip.
-3. **Save Prompts & Save Prompt Exceptions**:
-   - When logging into a new account, AIPOS offers to save the credential (AIPOS automatically excludes its own package so internal Backup dialogs never trigger save prompts).
+3. **Save / Update Prompts & Save Prompt Exceptions**:
+   - When logging into a new account or changing a password/PIN (including Android Settings' **Set a PIN** screen), AIPOS offers to save or update the credential (comparing against existing entries first and requiring Biometric, Master Password, or Local Key File confirmation before overwriting). AIPOS automatically excludes its own package so internal dialogs never trigger save prompts.
    - Tap **Don't ask again for `<site/app>`** on the Save dialog—or manage your exception list anytime under **Settings > Security > Save Prompt Exceptions**.
 4. **Searching Vault on the Fly**:
    - If an app is not automatically recognized, tap **"Search AIPOS Vault..."** to open the Material 3 bottom-sheet vault picker and fill any credential.

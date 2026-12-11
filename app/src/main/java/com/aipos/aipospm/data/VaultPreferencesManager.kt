@@ -52,6 +52,11 @@ class VaultPreferencesManager(context: Context) {
     )
     val dynamicColorEnabled: StateFlow<Boolean> = _dynamicColorEnabled.asStateFlow()
 
+    private val _startupSplashEnabled = MutableStateFlow(
+        prefs.getBoolean(KEY_STARTUP_SPLASH_ENABLED, DEFAULT_STARTUP_SPLASH_ENABLED)
+    )
+    val startupSplashEnabled: StateFlow<Boolean> = _startupSplashEnabled.asStateFlow()
+
     companion object {
         private const val PREFS_NAME = "aipos_vault_prefs"
         private const val KEY_PASSWORD_SORT_OPTION = "password_sort_option"
@@ -65,10 +70,12 @@ class VaultPreferencesManager(context: Context) {
         private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled"
+        private const val KEY_STARTUP_SPLASH_ENABLED = "startup_splash_enabled"
 
         const val DEFAULT_SWIPE_TO_DELETE_ENABLED = false
         const val DEFAULT_AUTOFILL_SAVE_PROMPT_ENABLED = true
         const val DEFAULT_DYNAMIC_COLOR_ENABLED = true
+        const val DEFAULT_STARTUP_SPLASH_ENABLED = true
 
         @Volatile
         private var instance: VaultPreferencesManager? = null
@@ -93,7 +100,7 @@ class VaultPreferencesManager(context: Context) {
         fun resolveAppVersionInfo(
             context: Context,
             fallbackVersionCode: Int = 20,
-            fallbackVersionName: String = "1.7.0-rc.1"
+            fallbackVersionName: String = "1.7.0"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -319,5 +326,14 @@ class VaultPreferencesManager(context: Context) {
     fun setDynamicColorEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DYNAMIC_COLOR_ENABLED, enabled).apply()
         _dynamicColorEnabled.value = enabled
+    }
+
+    fun isStartupSplashEnabled(): Boolean {
+        return prefs.getBoolean(KEY_STARTUP_SPLASH_ENABLED, DEFAULT_STARTUP_SPLASH_ENABLED)
+    }
+
+    fun setStartupSplashEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STARTUP_SPLASH_ENABLED, enabled).apply()
+        _startupSplashEnabled.value = enabled
     }
 }

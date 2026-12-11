@@ -35,16 +35,18 @@ object ReleaseChangelogCatalog {
     const val FDROID_URL = "https://f-droid.org/packages/com.aipos.aipospm/"
     const val OBTAINIUM_DEEPLINK_URL = "obtainium://add/https://github.com/gininaba/AIPOSPasswordManager"
     const val OBTAINIUM_FALLBACK_URL = "https://github.com/ImranR98/Obtainium"
+    const val GITHUB_SPONSORS_URL = "https://github.com/sponsors/gininaba"
+    const val BUY_ME_A_COFFEE_URL = "https://buymeacoffee.com/gininaba2"
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
-            versionName = "1.7.0-rc.1",
-            minVersionCode = 20,
-            headline = "v1.7.0 Release Candidate — Encrypted Notes, Local Key File, Save Exceptions, Manual Lock & Material 3",
+            versionName = "1.7.0",
+            minVersionCode = 21,
+            headline = "v1.7.0 Stable — Material 3 Overhaul, Encrypted Notes, Local Key File, Offline Passkeys & Autofill Polish",
             highlights = listOf(
                 ReleaseHighlight(
-                    title = "1-Tap Vault Lock & True-Black Recent Apps",
-                    description = "Lock your vault instantly from the Home top bar (#24), and get a clean true-black (#000000) privacy card in Android's Recent Apps switcher (#25) paired with Android 12+ overlay protection.",
+                    title = "1-Tap Vault Lock, Theme-Matched Splash & Recent Apps",
+                    description = "Lock your vault instantly from the Home top bar (#24), get a theme-matched Recent Apps privacy card and startup splash (pure black + white logo in Dark mode #25, crisp white + black logo in Light mode #26), plus a Settings toggle to disable the startup splash animation.",
                     icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(
@@ -58,8 +60,8 @@ object ReleaseChangelogCatalog {
                     icon = ReleaseHighlightIcon.SECURITY
                 ),
                 ReleaseHighlight(
-                    title = "Autofill Save Exceptions, 2-Step & 6-Box 2FA Polish",
-                    description = "Exclude specific sites/apps from Save prompts (managed in Settings & backed up in v8 backups), never prompt inside AIPOS itself, and enjoy reliable \"Password • <Site>\" Step-2 chips and 6-box split TOTP autofill.",
+                    title = "Autofill Update Prompts, Save Exceptions & 6-Box 2FA Polish",
+                    description = "Prompts to update changed PINs/passwords on new-PIN screens (with Biometric, Master Password, or Key File confirmation), adds per-site Save Prompt Exceptions, per-box 2FA digit filling, and reliable \"Password • <Site>\" Step-2 chips.",
                     icon = ReleaseHighlightIcon.AUTOFILL
                 ),
                 ReleaseHighlight(

@@ -6,7 +6,7 @@ Key Features:
 * Native Android Autofill (Android 8.0+ / Inline Chips on 11+):
   - Keyboard inline suggestion chips (Gboard, HeliBoard, SwiftKey, Samsung Keyboard) with 1-tap biometric or local key-file fill.
   - Seamless 2-step login continuity with a 45-second domain-scoped session cache and direct single & 6-box split 2FA/TOTP autofill.
-  - Inline strong password generator, smart save/update prompts, and per-site/app Save Prompt Exceptions.
+  - Inline strong password generator, smart save/update prompts (including changed PINs/passwords), and per-site/app Save Prompt Exceptions.
 * Offline Android 14+ Passkey & Credential Provider:
   - Generate, store, and sign in with ECDSA P-256 (ES256) WebAuthn / FIDO2 passkeys completely offline, including Bitwarden JSON passkey import and 1-tap Authenticator AAGUID copy for enterprise allowlisting.
 * Dual Vault, Encrypted Notes & Custom Organization:
@@ -18,9 +18,9 @@ Key Features:
 * Hardened Cryptography & Privacy:
   - AES-256-GCM encryption via hardware-backed Android Keystore keys with unique per-entry random IVs.
   - PBKDF2-HMAC-SHA256 (210,000 iterations) master authentication with persisted exponential brute-force lockout, BIOMETRIC_STRONG unlock, Local Key File Unlock (immune to keyloggers, with in-app Verify diagnostics), and an Emergency Recovery Key.
-  - Screen Privacy (FLAG_SECURE with true-black Recent Apps card), Android 12+ overlay/tapjacking protection (HIDE_OVERLAY_WINDOWS), incognito keyboard mode (IME_FLAG_NO_PERSONALIZED_LEARNING), 1-tap manual Lock, and configurable Auto-Lock timeouts.
+  - Screen Privacy (FLAG_SECURE with theme-matched black/white Recent Apps card), Android 12+ overlay/tapjacking protection (HIDE_OVERLAY_WINDOWS), incognito keyboard mode (IME_FLAG_NO_PERSONALIZED_LEARNING), 1-tap manual Lock, and configurable Auto-Lock timeouts.
 * Portable Encrypted Backups & Easy Migration:
   - Export and restore encrypted backups (210,000-iteration PBKDF2 + AES-256-GCM, with optional single-entry Master Password mode) including vault items, passkeys, and app settings, even from first-launch Setup.
   - Import directly from Bitwarden (unencrypted JSON with passkeys or CSV), KeePass, and 1Password CSV exports with post-import plaintext cleanup prompts.
 * Material 3 & Material You Design:
-  - System / Light / Dark theme selector, optional Dynamic Color wallpaper accents on Android 12+, WCAG-AA contrast badges, and fast, lightweight R8-optimized performance.
+  - System / Light / Dark theme selector, optional Dynamic Color wallpaper accents on Android 12+, theme-matched startup splash screen with an option to disable splash animation, WCAG-AA contrast badges, and fast, lightweight R8-optimized performance.

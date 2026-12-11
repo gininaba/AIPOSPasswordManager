@@ -8,6 +8,8 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <style name="Theme.AIPOSPasswordManager.NoSplash" parent="Theme.AIPOSPasswordManager" />
+
     <style name="Theme.AIPOSPasswordManager.AutofillAuth" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsTranslucent">true</item>
@@ -17,4 +19,3 @@
         <item name="android:backgroundDimAmount">0.45</item>
     </style>
 </resources>
-

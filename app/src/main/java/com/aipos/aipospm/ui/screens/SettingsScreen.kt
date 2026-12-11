@@ -144,6 +144,7 @@ fun SettingsScreen(
     val autofillSaveExceptions by vaultPrefs.autofillSaveExceptions.collectAsStateWithLifecycle()
     val themeMode by vaultPrefs.themeMode.collectAsStateWithLifecycle()
     val dynamicColorEnabled by vaultPrefs.dynamicColorEnabled.collectAsStateWithLifecycle()
+    val startupSplashEnabled by vaultPrefs.startupSplashEnabled.collectAsStateWithLifecycle()
     var showWhatsNewSheet by remember { mutableStateOf(false) }
 
     fun checkPasskeyProviderEnabled(): Boolean {
@@ -525,7 +526,10 @@ fun SettingsScreen(
                             modes.forEachIndexed { index, mode ->
                                 SegmentedButton(
                                     selected = themeMode == mode,
-                                    onClick = { vaultPrefs.setThemeMode(mode) },
+                                    onClick = {
+                                        vaultPrefs.setThemeMode(mode)
+                                        com.aipos.aipospm.security.WindowSecurityHelper.applySystemNightMode(context, mode)
+                                    },
                                     shape = SegmentedButtonDefaults.itemShape(
                                         index = index,
                                         count = modes.size
@@ -544,6 +548,18 @@ fun SettingsScreen(
                             subtitle = "Adapt app accents from your device wallpaper, or turn off for AIPOS Teal & Obsidian",
                             checked = dynamicColorEnabled,
                             onCheckedChange = { vaultPrefs.setDynamicColorEnabled(it) }
+                        )
+                        SettingsGroupDivider()
+                        SettingsSwitchRow(
+                            title = "Startup Splash Screen",
+                            subtitle = "Show the themed AIPOS logo on launch, or turn off for an instant blank launch without splash animation",
+                            checked = startupSplashEnabled,
+                            onCheckedChange = { enabled ->
+                                vaultPrefs.setStartupSplashEnabled(enabled)
+                                com.aipos.aipospm.security.WindowSecurityHelper.findActivity(context)?.let { act ->
+                                    com.aipos.aipospm.security.WindowSecurityHelper.applyStartupSplashPreference(act, enabled)
+                                }
+                            }
                         )
                     }
                 }
@@ -750,17 +766,8 @@ fun SettingsScreen(
                         onClick = {
                             if (supportsPasskeys) {
                                 MainActivity.setExpectingExternalActivity(true)
-                                try {
-                                    val intent = Intent(android.provider.Settings.ACTION_CREDENTIAL_PROVIDER).apply {
-                                        data = android.net.Uri.parse("package:${context.packageName}")
-                                    }
-                                    context.startActivity(intent)
-                                } catch (_: Exception) {
-                                    try {
-                                        context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-                                    } catch (_: Exception) {
-                                        MainActivity.setExpectingExternalActivity(false)
-                                    }
+                                if (!com.aipos.aipospm.security.WindowSecurityHelper.openPasskeyProviderSettings(context)) {
+                                    MainActivity.setExpectingExternalActivity(false)
                                 }
                             } else {
                                 scope.launch {
@@ -1160,9 +1167,42 @@ fun SettingsScreen(
                         InfoRow("App Name", "AIPOS Password Manager")
                         InfoRow("Version", appVersion)
                         InfoRow("Developed by", "gininaba")
+                        InfoRow("License", "Apache License 2.0 (FOSS)")
                         InfoRow("Security", "AES-256-GCM Encryption")
                         InfoRow("Storage", "Fully Offline (Local Only)")
                     }
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Sponsor on GitHub",
+                        subtitle = "Support independent open-source development (opens in browser)",
+                        onClick = { openExternalUrl(ReleaseChangelogCatalog.GITHUB_SPONSORS_URL) },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open GitHub Sponsors",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Buy Me a Coffee",
+                        subtitle = "Optional one-time tip to support AIPOS (opens in browser)",
+                        onClick = { openExternalUrl(ReleaseChangelogCatalog.BUY_ME_A_COFFEE_URL) },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = "Open Buy Me a Coffee",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))

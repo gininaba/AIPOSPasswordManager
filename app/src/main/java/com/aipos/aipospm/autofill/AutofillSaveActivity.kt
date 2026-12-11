@@ -5,7 +5,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -40,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +89,10 @@ class AutofillSaveActivity : FragmentActivity() {
 
     companion object {
         const val EXTRA_SAVE_TOKEN = "com.aipos.aipospm.autofill.SAVE_TOKEN"
+
+        internal fun isPinCredential(username: String, password: String): Boolean {
+            return username.isBlank() && password.length in 4..12 && password.all { it.isDigit() }
+        }
     }
 
     private val masterPasswordManager by lazy { MasterPasswordManager.getInstance(this) }
@@ -192,11 +199,37 @@ class AutofillSaveActivity : FragmentActivity() {
         var username by remember { mutableStateOf(payload.username) }
         var password by remember { mutableStateOf(payload.password) }
         var passwordVisible by remember { mutableStateOf(false) }
+        val isPin = isPinCredential(username.trim(), password)
 
         var needsMasterPasswordForUpdate by remember { mutableStateOf(false) }
         var masterPasswordInput by remember { mutableStateOf("") }
         var isWorking by remember { mutableStateOf(false) }
         var errorMessage by remember { mutableStateOf<String?>(null) }
+        val isKeyFileEnabled = remember { masterPasswordManager.isKeyFileEnabled() }
+
+        val keyFileLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri == null || isWorking) return@rememberLauncherForActivityResult
+            isWorking = true
+            errorMessage = null
+            lifecycleScope.launch {
+                when (val verifyResult = masterPasswordManager.verifyKeyFileUri(contentResolver, uri)) {
+                    is MasterPasswordManager.KeyFileVerifyResult.Success -> {
+                        masterPasswordInput = ""
+                        onCommitSave(
+                            title.trim().ifBlank { defaultTitle },
+                            username.trim(),
+                            password
+                        )
+                    }
+                    is MasterPasswordManager.KeyFileVerifyResult.Error -> {
+                        isWorking = false
+                        errorMessage = verifyResult.message
+                    }
+                }
+            }
+        }
 
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -241,7 +274,12 @@ class AutofillSaveActivity : FragmentActivity() {
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isUpdate) "Update password in AIPOS?" else "Save password to AIPOS?",
+                                text = when {
+                                    isUpdate && isPin -> "Update PIN in AIPOS?"
+                                    isUpdate -> "Update password in AIPOS?"
+                                    isPin -> "Save PIN to AIPOS?"
+                                    else -> "Save password to AIPOS?"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -303,7 +341,7 @@ class AutofillSaveActivity : FragmentActivity() {
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text("Password") },
+                        label = { Text(if (isPin) "PIN" else "Password") },
                         leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
                         trailingIcon = {
                             IconButton(onClick = { passwordVisible = !passwordVisible }) {
@@ -433,6 +471,20 @@ class AutofillSaveActivity : FragmentActivity() {
                             color = MaterialTheme.colorScheme.error,
                             style = MaterialTheme.typography.bodySmall
                         )
+                    }
+
+                    if (isKeyFileEnabled) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = { keyFileLauncher.launch(arrayOf("*/*")) },
+                            enabled = !isWorking,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Verify with Local Key File")
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
@@ -578,10 +630,12 @@ class AutofillSaveActivity : FragmentActivity() {
             PendingAutofillSaveStore.consume(saveToken)
             withContext(Dispatchers.Main) {
                 if (success) {
-                    val msg = if (payload.existingEntryId != null) {
-                        "Password updated in AIPOS Vault"
-                    } else {
-                        "Password saved to AIPOS Vault"
+                    val isPin = isPinCredential(username, password)
+                    val msg = when {
+                        payload.existingEntryId != null && isPin -> "PIN updated in AIPOS Vault"
+                        payload.existingEntryId != null -> "Password updated in AIPOS Vault"
+                        isPin -> "PIN saved to AIPOS Vault"
+                        else -> "Password saved to AIPOS Vault"
                     }
                     Toast.makeText(applicationContext, msg, Toast.LENGTH_SHORT).show()
                     setResult(Activity.RESULT_OK)

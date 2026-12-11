@@ -1,5 +1,31 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.7.0 (Stable Release — Material 3 Overhaul, Encrypted Notes at Rest, Local Key File Unlock, Offline Passkeys & Autofill Polish)
+
+> **Release Summary:** **v1.7.0** is a major stable release consolidating every feature, security hardening pass, and community fix from `v1.7.0-beta.1` through `v1.7.0-rc.1`—including Issues **#21**, **#22**, **#23**, **#24**, **#25**, and **#26**—while preserving **zero `INTERNET`, `BLUETOOTH`, or storage permissions** and shrinking the release APK to **2.8 MB**. Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Security Hardening & Encrypted Notes at Rest (Room v7 → v8):**
+  - **AES-256-GCM Encrypted Notes:** Password and API Key notes are encrypted individually at rest (`encryptedNotes` + `notesIv`) via hardware-backed Android Keystore keys; legacy plaintext notes migrate automatically on first launch and list cards display a neutral `"Encrypted note"` label.
+  - **210,000-Iteration PBKDF2 & Persisted Lockout:** Master Password, Local Key File, and Emergency Recovery Key verifiers use OWASP-recommended 210,000 PBKDF2-HMAC-SHA256 iterations (auto-upgrading legacy 120k verifiers on unlock) with exponential lockout (`5s`–`80s`) persisted across restarts and reboots.
+  - **Zero-Plaintext Audit Cache (`SessionAuditCache`):** Background vault audits use a random 256-bit ephemeral HMAC-SHA256 key (wiped and rotated on `onStop()` / lock) with byte-level breach checking—retaining zero plaintext passwords in RAM.
+  - **Overlay & Tapjacking Defense:** Enforces `HIDE_OVERLAY_WINDOWS` (Android 12+) and `filterTouchesWhenObscured` across `MainActivity`, `AutofillAuthActivity`, `AutofillSaveActivity`, and `PasskeyAuthActivity`.
+  - **Passkey Origin-Binding Hardening:** Strictly verifies Android 14+ `CredentialManager` `isOriginPopulated()`, trusted browser membership (including Fennec F-Droid and IronFox), `rpId` syntax, and APK signing certificates before signing WebAuthn assertions or registrations.
+  - **1-Tap Vault Lock (#24):** Lock icon in the Home screen top bar locks the vault immediately and flushes session caches.
+- **Local Key File Unlock (#23):**
+  - Unlock the vault, Autofill sheets, and Passkey prompts without typing on a keyboard via an extensionless 512-bit printable UTF-8 `aipos` file (86 URL-safe Base64 chars, no BOM/newline, optional masked backup card) or any existing local file (e.g. KeePassDX `.keyx`), hashed as exact raw bytes with a non-lockout **Verify Key File** diagnostic tool in Settings.
+- **Material 3 Overhaul, Theme-Matched Splash & Recent Apps (#25 & #26):**
+  - Full Material 3 tonal surface hierarchy, **System / Light / Dark** themes + Android 12+ **Dynamic Color**, smooth flicker-free 240ms shared-axis navigation transitions, non-accidental-dismiss **What's New** sheet, and an optional **Startup Splash Screen** toggle under **Settings → Appearance**.
+  - Startup splash screens and `FLAG_SECURE` Recent Apps privacy cards follow your System or in-app Light / Dark theme (persisted via Android 12+ `UiModeManager.setApplicationNightMode`): true-black (`#000000`) + transparent white logo in Dark mode, and clean white (`#FFFFFF`) + transparent black logo in Light mode.
+- **Google-Style Autofill, 2-Step Logins, 6-Box 2FA & Save Exceptions (#21):**
+  - Android 11+ inline keyboard chips (`Gboard`, `HeliBoard`, `SwiftKey`, `Samsung Keyboard`), 45-second domain-scoped 2-step login grace cache with **`Password • <Site>`** Step 2 chips, single & 6-box split 2FA/TOTP autofill (including per-box digit fill on isolated `maxlength="1"` forms like `posteo.de` plus 60s clipboard auto-clear with paste hint), inline **Suggest strong password**, and full FOSS browser support (`WebLibre`, `Fennec F-Droid`, `IronFox`, `Cromite`, `Vanadium`, etc.).
+  - Self-package exclusion (`com.aipos.aipospm`), per-site/per-app **Save Prompt Exceptions** (in Save sheet & Settings, respected by both Autofill and CredentialManager), and changed PIN/password update prompts on new-PIN/change-password screens (with Biometric, Master Password, or Key File verification).
+- **100% Offline Android 14+ Passkeys, Encrypted v8 Backups & Bitwarden JSON Import (#22):**
+  - Offline ES256 (P-256) WebAuthn/FIDO2 Passkey & Credential Manager provider (with Android 14/15 settings intent fallback and 1-tap AAGUID copy), Bitwarden unencrypted `.json` import (logins + `fido2Credentials` passkeys + notes + folders + TOTP) with post-import plaintext cleanup prompts, and v8 Encrypted Backups (210k PBKDF2, app preferences, first-launch Setup restore, and single-entry verified **"Use Master Password"** export mode).
+- **Zero-Permission Updates & Support Links:**
+  - Offline **What's New**, **GitHub Releases**, **F-Droid**, **Obtainium** (`obtainium://add/...`), and optional **Sponsor on GitHub** / **Buy Me a Coffee** links in **Settings → About**—all opening externally with zero internet permissions.
+
+---
+
 ## What's New in v1.7.0-rc.1 (Release Candidate 1 — Autofill Save Exceptions, Manual Lock, True-Black Recents & Smooth Transitions)
 
 > **Release Candidate Note:** This is **Release Candidate 1** for **v1.7.0**—freezing the feature set from betas 1–8 and resolving community issues **#21**, **#23** (copy clarity), **#24**, and **#25**, plus UI transition & "What's New" sheet polish—while maintaining **zero `INTERNET` or `BLUETOOTH` permissions**. Please export an encrypted backup from **Settings → Backup & Restore** before upgrading.
