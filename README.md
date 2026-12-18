@@ -61,6 +61,11 @@
 
 ## Features
 
+* **Passphrase Generator, Full-Screen Encrypted Notes & Lock Screen Privacy (`v1.8.0-beta.1` Preview)**:
+  * **Advanced Password & Passphrase Generator**: Generate passwords up to **100 characters** or memorable **Passphrases** (`3`–`12` words) powered by the bundled 100% offline **EFF Large Wordlist** (`7,776` words, CC-BY-3.0), exclude specific or ambiguous (`O0oIl1|`) characters, configure separators & grouping (including **`None`**), edit generated passwords/passphrases live with **word-by-word offline dictionary checks**, and inspect calculated **entropy in bits**.
+  * **Full-Screen Encrypted Notes & Direct Edit**: Expand or directly edit AES-256-GCM encrypted notes full-screen right from the **Notes** card header in Password & API Key Detail views (saving in place without losing scroll position) or from Add/Edit forms, complete with monospace mode, incognito keyboard, `FLAG_SECURE` inheritance, and 30s auto-clear Copy.
+  * **Granular Lock Screen Privacy**: When **Screen Privacy** is switched off in Settings, an **"Always Protect Lock Screen"** sub-toggle (on by default, included in encrypted v8 settings backups) keeps lock, setup, and Autofill/Passkey unlock windows protected unless explicitly disabled.
+  * **SPA Hidden-Password Autofill Fix**: Ignores CSS/Tailwind-collapsed password inputs during Step 1 on single-page logins so Step 2 cleanly serves **`Password • <Site>`** chips when the password input slides open.
 * **Material 3 Overhaul, Security Hardening, Local Key File Unlock, Google-Style Autofill & Offline Passkeys (v1.7.0 Stable)**:
   * **Encrypted Notes at Rest, 1-Tap Lock & Theme-Matched Privacy Splash/Recents**: Password and API Key notes are encrypted individually with AES-256-GCM (Room schema v8, automatic migration from legacy plaintext notes, neutral `"Encrypted note"` list previews), paired with a **1-tap manual Lock button** in the Home top bar, a **theme-matched Recent Apps privacy card & startup splash screen** (true-black `#000000` + white logo in Dark mode, crisp `#FFFFFF` + black logo in Light mode, plus a Settings toggle to disable the startup splash animation), **overlay/tapjacking protection** (`HIDE_OVERLAY_WINDOWS` on Android 12+ & `filterTouchesWhenObscured`), a **zero-plaintext ephemeral HMAC audit cache**, **210,000-iteration PBKDF2** auth hashing (transparently upgrading legacy 120k verifiers), and **post-import plaintext cleanup prompts**.
   * **Local Key File Unlock (Zero Keyboard Typing)**: Unlock your vault, Autofill sheets, and Passkey prompts by selecting a generated 512-bit printable UTF-8 extensionless `aipos` file (86 URL-safe Base64 chars, no BOM/newline, optional reveal/copy backup card) or any existing local file (e.g., KeePassDX `.keyx`) via Android's document picker—hashed as exact raw bytes with a non-lockout **Verify Key File** diagnostic tool in Settings, Master Password / Recovery Key fallback for a lost key file on-device, and Encrypted Backups for device migration.
@@ -361,11 +366,29 @@ With an active emulator or connected USB device:
 | **Passkey Cryptography** | WebAuthn / FIDO2 (ES256) | ECDSA P-256 (`secp256r1`) keypairs encrypted at rest; AAGUID `6169706f-732d-706d-4a10-8f3c52e79b01`; strict caller & `rpId` checks |
 | **Secure Preferences** | EncryptedSharedPreferences | Keys encrypted using AES256_SIV, values using AES256_GCM |
 | **Biometric Security** | AndroidX Biometric API | Enforces `BIOMETRIC_STRONG` (hardware fingerprint or 3D face unlock) |
-| **Screen & Overlay Privacy** | `FLAG_SECURE` + Theme-Matched Recents + `HIDE_OVERLAY_WINDOWS` | Blocks OS screenshots/recordings, renders a theme-matched Recent Apps card (`#000000` in Dark mode / `#FFFFFF` in Light mode), hides non-system overlays on Android 12+, and drops obscured touches (`filterTouchesWhenObscured`) |
+| **Screen & Overlay Privacy** | `FLAG_SECURE` + Theme-Matched Recents + `HIDE_OVERLAY_WINDOWS` | Blocks OS screenshots/recordings, renders a theme-matched Recent Apps card (`#000000` in Dark mode / `#FFFFFF` in Light mode), keeps lock/setup/unlock screens protected via **Always Protect Lock Screen** (default ON) when general Screen Privacy is toggled off, hides non-system overlays on Android 12+, and drops obscured touches (`filterTouchesWhenObscured`) |
 | **Keyboard Privacy** | `IME_FLAG_NO_PERSONALIZED_LEARNING` | Requests incognito mode across all inputs so keyboards never learn or suggest vault secrets |
 | **Autofill Protection** | Authenticated Fill Intents | Decrypted credentials require biometric/master password authentication with 45s domain-scoped 2-step grace cache |
 | **Clipboard Security** | Sensitive Auto-Clearing Clipboard | `EXTRA_IS_SENSITIVE` on Android 13+; 30s auto-clear for secrets & 60s auto-clear for 2FA TOTP codes |
 | **Network Footprint** | None | 100% Offline with zero `INTERNET` or `BLUETOOTH` permissions declared |
+
+### APK Signature Verification
+
+Official **GitHub Releases**, **Obtainium**, and **F-Droid** APKs (via F-Droid [Reproducible Builds](https://f-droid.org/docs/Reproducible_Builds/)) all share the exact same developer signing certificate (`CN=Gin Inaba`, APK Signature Scheme v2+). You can verify your installed app with [AppVerifier](https://github.com/soupslurpr/AppVerifier) / [AppVerifierBG](https://github.com/RoundSalmon4/AppVerifierBG) by copying these two lines:
+
+```text
+com.aipos.aipospm
+1B:36:20:A7:EC:39:D9:B0:2B:D1:29:60:D2:43:A1:35:5E:DE:F2:13:C6:4D:50:56:FC:FC:E8:CD:50:04:B0:46
+```
+
+Or verify a downloaded APK locally using Android's `apksigner`:
+
+```bash
+apksigner verify --print-certs <apk-file>
+# Expected SHA-256: 1b3620a7ec39d9b02bd12960d243a1355edef213c64d5056fcfce8cd5004b046
+```
+
+> **Reproducible Builds on F-Droid:** F-Droid independently compiles AIPOS Password Manager from source and verifies that it reproduces byte-for-byte against the signed GitHub Release APK (`AllowedAPKSigningKeys`), allowing seamless cross-channel upgrades between F-Droid and GitHub Releases / Obtainium.
 
 ---
 
@@ -388,6 +411,9 @@ If you enjoy using AIPOS Password Manager and would like to support its ongoing 
 ## License
 
 This project is licensed under the Apache License, Version 2.0. See the [LICENSE](LICENSE) file for the full license text.
+
+### Third-Party Data Attributions
+- **EFF Large Wordlist (`eff_large_wordlist.txt`, 7,776 words)**: Used for 100% offline passphrase generation and word verification, licensed by the Electronic Frontier Foundation under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) ([eff.org/dice](https://www.eff.org/dice)).
 
 <div align="center">
   <sub>ジンsan Design | gininaba</sub>

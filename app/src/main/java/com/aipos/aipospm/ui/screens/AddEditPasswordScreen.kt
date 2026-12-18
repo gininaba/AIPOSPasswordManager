@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -49,6 +50,7 @@ import com.aipos.aipospm.ui.components.IconPickerBottomSheet
 import com.aipos.aipospm.ui.components.VaultIconRegistry
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -92,6 +94,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.FullScreenNotesDialog
+import com.aipos.aipospm.ui.components.NotesDialogMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -154,6 +158,7 @@ fun AddEditPasswordScreen(
     var excludeFromAudit by rememberSaveable { mutableStateOf(false) }
     var iconId by rememberSaveable { mutableStateOf<String?>(null) }
     var showIconPicker by rememberSaveable { mutableStateOf(false) }
+    var showFullScreenNotes by remember { mutableStateOf(false) }
     val iconPickerSheetState = rememberModalBottomSheetState()
 
     val context = LocalContext.current
@@ -722,17 +727,53 @@ fun AddEditPasswordScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (notes.isNotEmpty()) "Notes (${notes.length} chars)" else "Notes",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = { showFullScreenNotes = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInFull,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Full Screen")
+                }
+            }
+
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes") },
+                placeholder = { Text("Notes, recovery codes, or extra details...") },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp),
+                    .heightIn(min = 120.dp, max = 220.dp),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                shape = RoundedCornerShape(12.dp),
-                maxLines = 5
+                shape = RoundedCornerShape(12.dp)
             )
+
+            if (showFullScreenNotes) {
+                FullScreenNotesDialog(
+                    title = title.ifBlank { "Notes" },
+                    initialNotes = notes,
+                    initialMode = NotesDialogMode.EDIT,
+                    confirmLabel = "Done",
+                    showEncryptedBadge = true,
+                    onSave = { updated -> notes = updated },
+                    onDismiss = { showFullScreenNotes = false }
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 

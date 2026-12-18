@@ -213,4 +213,26 @@ class AutofillStructureParserTest {
             )
         )
     }
+
+    @Test
+    fun uriAndDateInputTypes_doNotCollideWithNumberPasswordOrEmailVariations() {
+        // Regression (#21, com.android.contacts): TYPE_TEXT_VARIATION_URI (0x10) shares variation bits
+        // with TYPE_NUMBER_VARIATION_PASSWORD (0x10). Without checking TYPE_MASK_CLASS, every Website/URL
+        // field (e.g. AOSP Contacts "Website") was falsely treated as a password field!
+        val uriType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        assertFalse(AutofillStructureParser.isPasswordField(null, uriType, "data", "Website"))
+        assertFalse(AutofillStructureParser.isUsernameField(null, uriType, "data", "Website"))
+        assertTrue(AutofillStructureParser.isNonLoginInput(uriType, "data", "Website"))
+
+        // TYPE_DATETIME_VARIATION_DATE (0x10) & TIME (0x20) share variation bits with NUMBER_PASSWORD & EMAIL
+        val dateType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
+        val timeType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+        assertFalse(AutofillStructureParser.isPasswordField(null, dateType, "birthday", "Birthday"))
+        assertFalse(AutofillStructureParser.isUsernameField(null, timeType, "alarm_time", "Time"))
+
+        // True numeric PIN password (TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD) MUST still match
+        val numericPinType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        assertTrue(AutofillStructureParser.isPasswordField(null, numericPinType, "pin_entry", "PIN"))
+        assertFalse(AutofillStructureParser.isNonLoginInput(numericPinType, "pin_entry", "PIN"))
+    }
 }

@@ -55,6 +55,7 @@ data class BackupPayload(
 data class AppSettingsBackup(
     val autoLockTimeout: Int? = null,
     val screenSecurityEnabled: Boolean? = null,
+    val protectLockScreenEnabled: Boolean? = null,
     val biometricEnabled: Boolean? = null,
     val passwordSortOption: String? = null,
     val passwordPinFavorites: Boolean? = null,
@@ -667,6 +668,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         AppSettingsBackup(
                             autoLockTimeout = masterMgr.getAutoLockTimeout(),
                             screenSecurityEnabled = masterMgr.isScreenSecurityEnabled(),
+                            protectLockScreenEnabled = masterMgr.isProtectLockScreenEnabled(),
                             biometricEnabled = masterMgr.isBiometricEnabled(),
                             passwordSortOption = vaultPrefs.getPasswordSortOption().name,
                             passwordPinFavorites = vaultPrefs.getPasswordPinFavorites(),
@@ -919,6 +921,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         masterMgr.setAutoLockTimeout(it)
                     }
                     settings.screenSecurityEnabled?.let { masterMgr.setScreenSecurityEnabled(it) }
+                    settings.protectLockScreenEnabled?.let { masterMgr.setProtectLockScreenEnabled(it) }
                     settings.biometricEnabled?.let { wantBio ->
                         val canBio = BiometricHelper().canAuthenticate(app)
                         masterMgr.setBiometricEnabled(wantBio && canBio)
@@ -1302,6 +1305,37 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     fun setExcludeFromAudit(entry: PasswordEntry, exclude: Boolean) {
         viewModelScope.launch {
             passwordDao.updatePassword(entry.copy(excludeFromAudit = exclude))
+        }
+    }
+
+    /**
+     * Encrypts and updates only the notes field for an existing password entry without
+     * setting [PasswordUiState.saveSuccess], allowing in-place full-screen editing from
+     * PasswordDetailScreen without navigating away or losing scroll position (#28).
+     */
+    fun updatePasswordNotes(
+        entry: PasswordEntry,
+        newNotes: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            try {
+                val cleaned = newNotes.trim()
+                val (encNotes, notesIv) = withContext(Dispatchers.Default) {
+                    cryptoManager.encryptOptional(cleaned)
+                }
+                val updated = entry.copy(
+                    notes = "",
+                    encryptedNotes = encNotes,
+                    notesIv = notesIv,
+                    updatedAt = System.currentTimeMillis()
+                )
+                passwordDao.updatePassword(updated)
+                onComplete(true)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = "Failed to save notes: ${e.message}")
+                onComplete(false)
+            }
         }
     }
 

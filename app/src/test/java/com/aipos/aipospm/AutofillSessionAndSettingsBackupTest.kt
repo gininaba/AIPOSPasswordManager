@@ -134,7 +134,8 @@ class AutofillSessionAndSettingsBackupTest {
         val gson = Gson()
         val settings = AppSettingsBackup(
             autoLockTimeout = 5,
-            screenSecurityEnabled = true,
+            screenSecurityEnabled = false,
+            protectLockScreenEnabled = true,
             biometricEnabled = true,
             passwordSortOption = "CUSTOM",
             passwordPinFavorites = true,
@@ -161,6 +162,8 @@ class AutofillSessionAndSettingsBackupTest {
         assertEquals(8, parsedV8.version)
         assertNotNull(parsedV8.appSettings)
         assertEquals(5, parsedV8.appSettings?.autoLockTimeout)
+        assertEquals(false, parsedV8.appSettings?.screenSecurityEnabled)
+        assertEquals(true, parsedV8.appSettings?.protectLockScreenEnabled)
         assertEquals("CUSTOM", parsedV8.appSettings?.passwordSortOption)
         assertEquals(false, parsedV8.appSettings?.swipeToDeleteEnabled)
         assertEquals(true, parsedV8.appSettings?.autofillSavePromptEnabled)
@@ -185,7 +188,7 @@ class AutofillSessionAndSettingsBackupTest {
         assertFalse(VaultPreferencesManager.shouldShowWhatsNew(lastSeenVersionCode = -1, currentVersionCode = 0))
 
         val latest = ReleaseChangelogCatalog.latestRelease()
-        assertEquals("1.7.0", latest.versionName)
+        assertEquals("1.8.0-beta.1", latest.versionName)
         assertTrue(latest.highlights.isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.historicalReleases().isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.GITHUB_RELEASES_URL.startsWith("https://github.com/"))
@@ -247,6 +250,17 @@ class AutofillSessionAndSettingsBackupTest {
 
         assertEquals(android.graphics.Color.BLACK, WindowSecurityHelper.resolvePrivacyCardColor(isDarkTheme = true))
         assertEquals(android.graphics.Color.WHITE, WindowSecurityHelper.resolvePrivacyCardColor(isDarkTheme = false))
+
+        // Issue #29: Granular lock-screen privacy truth table (all 6 states)
+        // 1-2: Screen Privacy ON -> always protected regardless of screen or sub-toggle
+        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = true, isProtectLockScreenEnabled = true, isLockOrAuthScreen = false))
+        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = true, isProtectLockScreenEnabled = false, isLockOrAuthScreen = true))
+        // 3-4: Screen Privacy OFF + Always Protect Lock Screen ON (default) -> vault allowed, lock/auth protected
+        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = true, isLockOrAuthScreen = false))
+        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = true, isLockOrAuthScreen = true))
+        // 5-6: Screen Privacy OFF + Always Protect Lock Screen OFF -> allowed everywhere
+        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = false, isLockOrAuthScreen = false))
+        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = false, isLockOrAuthScreen = true))
     }
 }
 

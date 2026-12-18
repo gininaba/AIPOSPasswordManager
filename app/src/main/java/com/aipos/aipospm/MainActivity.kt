@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.aipos.aipospm.autofill.AutofillSessionCache
 import com.aipos.aipospm.data.VaultPreferencesManager
@@ -53,6 +54,25 @@ class MainActivity : FragmentActivity() {
         setExpectingExternalActivity(false)
         AutofillSessionCache.clear()
         authViewModel.lock()
+        // Synchronously engage FLAG_SECURE on lock (e.g. ACTION_SCREEN_OFF while stopped)
+        // so lock-screen privacy never waits for an async Compose recomposition (#29).
+        val masterMgr = MasterPasswordManager.getInstance(this)
+        val shouldProtectLocked = WindowSecurityHelper.shouldProtectWindow(
+            isScreenSecurityEnabled = masterMgr.isScreenSecurityEnabled(),
+            isProtectLockScreenEnabled = masterMgr.isProtectLockScreenEnabled(),
+            isLockOrAuthScreen = true
+        )
+        if (shouldProtectLocked) {
+            val isDark = WindowSecurityHelper.resolveEffectiveDarkTheme(
+                themeMode = VaultPreferencesManager.getInstance(this).getThemeMode(),
+                isSystemDark = WindowSecurityHelper.isSystemInDarkMode(this)
+            )
+            WindowSecurityHelper.applyScreenPrivacy(
+                activity = this,
+                enabled = true,
+                isDarkTheme = isDark
+            )
+        }
         passwordViewModel.clearDecryptionCache()
         passwordViewModel.clearSelection()
         apiKeyViewModel.clearSelection()
@@ -87,10 +107,15 @@ class MainActivity : FragmentActivity() {
             isSystemDark = WindowSecurityHelper.isSystemInDarkMode(this)
         )
 
-        // Set initial window FLAG_SECURE & theme-matched Recent Apps privacy background (#25 / #26)
+        // Set initial window FLAG_SECURE & theme-matched Recent Apps privacy background (#25 / #26 / #29).
+        // Cold start always lands on Auth or Setup, so isLockOrAuthScreen = true.
         WindowSecurityHelper.applyScreenPrivacy(
             activity = this,
-            enabled = masterPasswordManager.isScreenSecurityEnabled(),
+            enabled = WindowSecurityHelper.shouldProtectWindow(
+                isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
+                isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled(),
+                isLockOrAuthScreen = true
+            ),
             isDarkTheme = initialIsDark
         )
 
@@ -103,14 +128,25 @@ class MainActivity : FragmentActivity() {
         setContent {
             AIPOSPasswordManagerTheme {
                 val navController = rememberNavController()
+                val navBackStackEntry by navController.currentBackStackEntryAsState()
                 val authState by authViewModel.uiState.collectAsStateWithLifecycle()
                 val isDarkTheme = LocalIsDarkTheme.current
                 val themeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
 
-                DisposableEffect(authState.isScreenSecurityEnabled, isDarkTheme, themeBackgroundArgb) {
+                val currentRoute = navBackStackEntry?.destination?.route ?: startDestination
+                val isLockOrAuthScreen = !authState.isAuthenticated ||
+                    currentRoute == Screen.Auth.route ||
+                    currentRoute == Screen.Setup.route
+                val effectiveScreenPrivacy = WindowSecurityHelper.shouldProtectWindow(
+                    isScreenSecurityEnabled = authState.isScreenSecurityEnabled,
+                    isProtectLockScreenEnabled = authState.isProtectLockScreenEnabled,
+                    isLockOrAuthScreen = isLockOrAuthScreen
+                )
+
+                DisposableEffect(effectiveScreenPrivacy, isDarkTheme, themeBackgroundArgb) {
                     WindowSecurityHelper.applyScreenPrivacy(
                         activity = this@MainActivity,
-                        enabled = authState.isScreenSecurityEnabled,
+                        enabled = effectiveScreenPrivacy,
                         isDarkTheme = isDarkTheme,
                         fallbackBackgroundColor = themeBackgroundArgb
                     )

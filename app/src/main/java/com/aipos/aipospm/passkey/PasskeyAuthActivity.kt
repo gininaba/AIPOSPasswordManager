@@ -213,7 +213,12 @@ class PasskeyAuthActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         WindowSecurityHelper.applyOverlayProtection(this)
 
-        if (masterPasswordManager.isScreenSecurityEnabled()) {
+        if (WindowSecurityHelper.shouldProtectWindow(
+                isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
+                isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled(),
+                isLockOrAuthScreen = true
+            )
+        ) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE

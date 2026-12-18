@@ -1,5 +1,6 @@
 package com.aipos.aipospm.ui.screens
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -81,6 +84,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.FullScreenNotesDialog
+import com.aipos.aipospm.ui.components.NotesDialogMode
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -111,6 +116,7 @@ fun AddEditApiKeyScreen(
     var hasLoadedInitialData by remember { mutableStateOf(false) }
     var iconId by rememberSaveable { mutableStateOf<String?>(null) }
     var showIconPicker by rememberSaveable { mutableStateOf(false) }
+    var showFullScreenNotes by remember { mutableStateOf(false) }
     val iconPickerSheetState = rememberModalBottomSheetState()
 
     var dropdownExpanded by remember { mutableStateOf(false) }
@@ -495,18 +501,53 @@ fun AddEditApiKeyScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (notes.isNotEmpty()) "Notes (${notes.length} chars)" else "Notes",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = { showFullScreenNotes = true }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.OpenInFull,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Full Screen")
+                }
+            }
+
             OutlinedTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                label = { Text("Notes") },
                 placeholder = { Text("Description, environment, etc.") },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp),
+                    .heightIn(min = 120.dp, max = 220.dp),
                 keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
-                shape = RoundedCornerShape(12.dp),
-                maxLines = 5
+                shape = RoundedCornerShape(12.dp)
             )
+
+            if (showFullScreenNotes) {
+                FullScreenNotesDialog(
+                    title = serviceName.ifBlank { "Notes" },
+                    initialNotes = notes,
+                    initialMode = NotesDialogMode.EDIT,
+                    confirmLabel = "Done",
+                    showEncryptedBadge = true,
+                    onSave = { updated -> notes = updated },
+                    onDismiss = { showFullScreenNotes = false }
+                )
+            }
 
             Spacer(modifier = Modifier.height(24.dp))
 

@@ -1,5 +1,26 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.8.0-beta.1 (Beta Pre-Release — Passphrase Generator, Full-Screen Encrypted Notes, Lock Screen Privacy & SPA Autofill Fix)
+
+> **Beta Testing Note:** First beta for **v1.8.0**, resolving community issues **#27**, **#28**, and **#29**, plus the **Buy Me a Coffee** SPA hidden-password Autofill fix—with **zero new dependencies** and **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**2.93 MB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Advanced Password & Passphrase Generator (#27):**
+  - **Length up to 100 Characters:** Expanded password length slider (`8`–`100`) with smooth dragging and 1-character `−`/`+` steppers.
+  - **Password / Passphrase Mode Toggle:** Segmented switch powered by the bundled offline **EFF Large Wordlist** (`7,776` curated English words, CC-BY-3.0, ~24.6 KB compressed in APK), with configurable word count (`3`–`12`), capitalization, and optional random number inclusion.
+  - **Excluded Characters & Ambiguous Preset:** Exclude arbitrary characters (plus a 1-tap `O0oIl1|` ambiguous toggle) with safe empty-pool protection.
+  - **Separator & Grouping (including `None`):** Choose `None`, `-`, `_`, `.`, `Space`, or a `Custom` character for both passphrases and every-`2..10`-character grouped passwords (e.g., `XXXX-XXXX-XXXX-XXXX`).
+  - **Live Manual Editing, Wordlist Verification & Bit-Level Entropy:** Tap directly inside the generated password/passphrase to edit it manually with live cryptographic entropy recalculation (`bits` + 5-tier robustness bar) and green/amber dictionary-match badges checking every passphrase word against the offline EFF wordlist.
+- **Full-Screen Encrypted Notes & Direct Edit (#28):**
+  - Added a secure full-screen Notes viewer and editor (`FullScreenNotesDialog`) inheriting `FLAG_SECURE`, enforcing overlay/tapjacking protection and incognito keyboard (`IME_FLAG_NO_PERSONALIZED_LEARNING`), with selectable text, optional **Monospace (`</>`)** toggle, 1-tap Copy (30s auto-clear), live line/character counts, and unsaved-changes confirmation.
+  - Added **Copy**, **Expand (`OpenInFull`)**, and direct **Edit (pencil)** buttons right on the **Notes** card header in Password & API Key Detail views (plus a quick `"Tap to add encrypted notes"` row when empty) so edits save encrypted in place without losing your scroll position—and added a **Full Screen** expand button in Add/Edit screens.
+- **Granular Lock Screen Privacy Control (#29):**
+  - **Screen Privacy** remains **ON** by default everywhere. When switched **OFF** in Settings, an **"Always Protect Lock Screen"** sub-toggle (default **ON**) appears so lock, setup, and Autofill/Passkey unlock screens remain protected from screenshots and Recent Apps previews unless explicitly turned off. Backed up inside encrypted v8 `AppSettingsBackup`.
+- **Autofill SPA & Contacts/URL Input Fixes (#21):**
+  - Hardened `AutofillStructureParser` with structured CSS declaration parsing, CSS/Tailwind collapse utility classes (`opacity-0`, `max-h-0`, `h-0`, `w-0`, `invisible`, `scale-y-0`, `pointer-events-none`, `collapse` without `show`, `inert`), and single-axis collapsed clipping-ancestor checks so Step 1 fills only Email on single-page login flows (such as `buymeacoffee.com/login`) and Step 2 cleanly offers **`Password • <Site>`** when the password box slides open.
+  - Fixed an Android `InputType` class-mask collision (`TYPE_TEXT_VARIATION_URI` / `TYPE_DATETIME_VARIATION_DATE` sharing `0x10` with `TYPE_NUMBER_VARIATION_PASSWORD`, and `TYPE_DATETIME_VARIATION_TIME` sharing `0x20` with `TYPE_TEXT_VARIATION_EMAIL_ADDRESS`) so Website/URL and Date/Time fields (e.g., AOSP Contacts) never trigger bogus "Save password to AIPOS?" prompts.
+
+---
+
 ## What's New in v1.7.0 (Stable Release — Material 3 Overhaul, Encrypted Notes at Rest, Local Key File Unlock, Offline Passkeys & Autofill Polish)
 
 > **Release Summary:** **v1.7.0** is a major stable release consolidating every feature, security hardening pass, and community fix from `v1.7.0-beta.1` through `v1.7.0-rc.1`—including Issues **#21**, **#22**, **#23**, **#24**, **#25**, and **#26**—while preserving **zero `INTERNET`, `BLUETOOTH`, or storage permissions** and shrinking the release APK to **2.8 MB**. Export an encrypted backup from **Settings → Backup & Restore** before upgrading.

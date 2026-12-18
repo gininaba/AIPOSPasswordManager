@@ -362,6 +362,37 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Encrypts and updates only the notes field for an existing API key entry without
+     * setting [ApiKeyUiState.saveSuccess], allowing in-place full-screen editing from
+     * ApiKeyDetailScreen without losing scroll position (#28).
+     */
+    fun updateApiKeyNotes(
+        entry: ApiKeyEntry,
+        newNotes: String,
+        onComplete: (Boolean) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            try {
+                val cleaned = newNotes.trim()
+                val (encNotes, notesIv) = withContext(Dispatchers.Default) {
+                    cryptoManager.encryptOptional(cleaned)
+                }
+                val updated = entry.copy(
+                    notes = "",
+                    encryptedNotes = encNotes,
+                    notesIv = notesIv,
+                    updatedAt = System.currentTimeMillis()
+                )
+                apiKeyDao.updateApiKey(updated)
+                onComplete(true)
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(error = "Failed to save notes: ${e.message}")
+                onComplete(false)
+            }
+        }
+    }
+
     fun resetSaveSuccess() {
         _uiState.value = _uiState.value.copy(saveSuccess = false)
     }

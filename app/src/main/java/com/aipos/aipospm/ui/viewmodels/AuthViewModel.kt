@@ -29,7 +29,8 @@ data class AuthUiState(
     val passwordStrength: PasswordStrength = PasswordStrength.NONE,
     val autoLockTimeout: Int = 5,
     val isPasswordBreached: Boolean = false,
-    val isScreenSecurityEnabled: Boolean = true
+    val isScreenSecurityEnabled: Boolean = true,
+    val isProtectLockScreenEnabled: Boolean = true
 )
 
 enum class PasswordStrength {
@@ -51,7 +52,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             isKeyFileEnabled = masterPasswordManager.isKeyFileEnabled(),
             keyFileLabel = masterPasswordManager.getKeyFileLabel(),
             autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
-            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
+            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
+            isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled()
         )
     )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -408,6 +410,11 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(isScreenSecurityEnabled = enabled)
     }
 
+    fun setProtectLockScreen(enabled: Boolean) {
+        masterPasswordManager.setProtectLockScreenEnabled(enabled)
+        _uiState.value = _uiState.value.copy(isProtectLockScreenEnabled = enabled)
+    }
+
     fun refreshSettingsFromStorage() {
         _uiState.value = _uiState.value.copy(
             isMasterPasswordSet = masterPasswordManager.isMasterPasswordSet(),
@@ -415,7 +422,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             isKeyFileEnabled = masterPasswordManager.isKeyFileEnabled(),
             keyFileLabel = masterPasswordManager.getKeyFileLabel(),
             autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
-            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
+            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
+            isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled()
         )
     }
 

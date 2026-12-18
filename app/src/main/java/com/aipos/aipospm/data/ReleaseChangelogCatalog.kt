@@ -40,6 +40,33 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.8.0-beta.1",
+            minVersionCode = 22,
+            headline = "v1.8.0-beta.1 — Passphrase Generator, Full-Screen Encrypted Notes, Lock Screen Privacy & SPA Autofill Fix",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Advanced Password & Passphrase Generator (#27)",
+                    description = "Generate passwords up to 100 characters or offline EFF-wordlist passphrases (7,776 words), exclude specific/ambiguous characters, choose custom/preset separators & grouping (including None), edit generated passwords/passphrases live with wordlist checks, and view bit-level entropy.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
+                ReleaseHighlight(
+                    title = "Full-Screen Encrypted Notes & Direct Edit (#28)",
+                    description = "Expand notes full-screen with selectable text, monospace mode, incognito keyboard, and a direct Edit (pencil) button right on the Notes card header in Detail screens so edits save in place without losing your scroll position.",
+                    icon = ReleaseHighlightIcon.DRAG_ORDER
+                ),
+                ReleaseHighlight(
+                    title = "Granular Lock Screen Privacy Control (#29)",
+                    description = "When Screen Privacy is switched off in Settings, a new \"Always Protect Lock Screen\" sub-toggle (on by default) keeps lock, setup, and unlock screens protected from screenshots and Recent Apps previews unless explicitly turned off.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
+                ReleaseHighlight(
+                    title = "Autofill SPA & Contacts/URL Input Fixes (#21)",
+                    description = "Ignores CSS/Tailwind-collapsed password inputs during Step 1 on single-page logins (such as Buy Me a Coffee) so Step 2 cleanly offers \"Password • <Site>\", and fixes an Android InputType bitmask collision that falsely treated Website/URL and Date fields (such as in AOSP Contacts) as passwords.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.7.0",
             minVersionCode = 21,
             headline = "v1.7.0 Stable — Material 3 Overhaul, Encrypted Notes, Local Key File, Offline Passkeys & Autofill Polish",

@@ -58,7 +58,13 @@ object AutofillStructureParser {
 
     private val HIDDEN_CSS_CLASS_TOKENS = setOf(
         "aok-hidden", "a-hidden", "d-none", "hidden",
-        "sr-only", "visually-hidden", "u-hidden", "is-hidden"
+        "sr-only", "visually-hidden", "u-hidden", "is-hidden",
+        "opacity-0", "invisible", "max-h-0", "h-0", "w-0",
+        "scale-0", "scale-y-0", "pointer-events-none"
+    )
+
+    private val OVERFLOW_CLIP_CSS_CLASS_TOKENS = setOf(
+        "overflow-hidden", "overflow-y-hidden", "overflow-x-hidden", "overflow-clip"
     )
 
     private val NON_INPUT_VIEW_SIMPLE_NAMES = setOf(
@@ -89,6 +95,7 @@ object AutofillStructureParser {
         val isFocused: Boolean,
         val isVisible: Boolean,
         val hasNonZeroBounds: Boolean,
+        val hasCollapsedClippingAncestor: Boolean = false,
         val isPassword: Boolean,
         val isNewPassword: Boolean,
         val isConfirmPassword: Boolean,
@@ -116,7 +123,7 @@ object AutofillStructureParser {
             val windowNode = structure.getWindowNodeAt(i)
             val root = windowNode.rootViewNode ?: continue
 
-            traverseNode(root) { node, isEffectivelyVisible ->
+            traverseNode(root) { node, isEffectivelyVisible, hasCollapsedClippingAncestor ->
                 if (allowWebDomain && foundWebDomain.isNullOrBlank() && !node.webDomain.isNullOrBlank()) {
                     val scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         node.webScheme?.lowercase(Locale.ROOT)
@@ -154,6 +161,7 @@ object AutofillStructureParser {
                                 isFocused = node.isFocused,
                                 isVisible = isEffectivelyVisible || node.isFocused,
                                 hasNonZeroBounds = node.width > 0 && node.height > 0,
+                                hasCollapsedClippingAncestor = hasCollapsedClippingAncestor,
                                 isPassword = false,
                                 isNewPassword = false,
                                 isConfirmPassword = false,
@@ -196,6 +204,7 @@ object AutofillStructureParser {
                             // A currently focused node is always interactive even if a buggy ancestor sets aria-hidden
                             isVisible = isEffectivelyVisible || node.isFocused,
                             hasNonZeroBounds = node.width > 0 && node.height > 0,
+                            hasCollapsedClippingAncestor = hasCollapsedClippingAncestor,
                             isPassword = isPwd,
                             isNewPassword = isNewPwd,
                             isConfirmPassword = isConfirmPwd,
@@ -214,11 +223,16 @@ object AutofillStructureParser {
         }
 
         // If the browser populates real layout bounds (focused input has width/height > 0),
-        // treat zero-sized non-focused inputs (CSS display:none / collapsed step-1 inputs) as invisible.
+        // treat zero-sized non-focused inputs and inputs inside zero-height overflow-clipping
+        // wrappers (e.g. SPA slide-down password containers on Step 1) as invisible.
         val focusedRaw = rawCandidates.firstOrNull { it.isFocused }
         val candidates = if (focusedRaw?.hasNonZeroBounds == true) {
             rawCandidates.map { c ->
-                if (!c.isFocused && !c.hasNonZeroBounds) c.copy(isVisible = false) else c
+                if (!c.isFocused && (!c.hasNonZeroBounds || c.hasCollapsedClippingAncestor)) {
+                    c.copy(isVisible = false)
+                } else {
+                    c
+                }
             }
         } else {
             rawCandidates
@@ -650,18 +664,21 @@ object AutofillStructureParser {
 
     private fun traverseNode(
         root: AssistStructure.ViewNode,
-        action: (node: AssistStructure.ViewNode, isEffectivelyVisible: Boolean) -> Unit
+        action: (node: AssistStructure.ViewNode, isEffectivelyVisible: Boolean, hasCollapsedClippingAncestor: Boolean) -> Unit
     ) {
-        val stack = ArrayDeque<Pair<AssistStructure.ViewNode, Boolean>>()
-        stack.addLast(root to false)
+        val stack = ArrayDeque<Triple<AssistStructure.ViewNode, Boolean, Boolean>>()
+        stack.addLast(Triple(root, false, false))
         var visited = 0
         while (stack.isNotEmpty() && visited < MAX_TRAVERSAL_NODES) {
-            val (node, ancestorHidden) = stack.removeLast()
+            val (node, ancestorHidden, ancestorCollapsedClip) = stack.removeLast()
             visited++
+            val attrs = extractHtmlAttributes(node)
             val nodeHidden = ancestorHidden ||
                 node.visibility != View.VISIBLE ||
-                isHiddenHtmlElement(extractHtmlAttributes(node))
-            action(node, !nodeHidden)
+                isHiddenHtmlElement(attrs)
+            val nodeCollapsedClip = ancestorCollapsedClip ||
+                (isCollapsedClippingBounds(node.width, node.height) && isOverflowClippingHtmlElement(attrs))
+            action(node, !nodeHidden, ancestorCollapsedClip)
             val count = try {
                 node.childCount
             } catch (_: Throwable) {
@@ -673,7 +690,7 @@ object AutofillStructureParser {
                 } catch (_: Throwable) {
                     null
                 } ?: continue
-                stack.addLast(child to nodeHidden)
+                stack.addLast(Triple(child, nodeHidden, nodeCollapsedClip))
             }
         }
     }
@@ -734,22 +751,107 @@ object AutofillStructureParser {
             val key = rawKey.lowercase(Locale.ROOT).trim()
             val value = rawValue.lowercase(Locale.ROOT).trim()
             if (key == "type" && value == "hidden") return true
-            if (key == "hidden" && value != "false") return true
+            if ((key == "hidden" || key == "inert") && value != "false") return true
             if (key == "aria-hidden" && value == "true") return true
-            if (key == "style") {
-                val compact = value.replace(" ", "")
-                if (compact.contains("display:none") || compact.contains("visibility:hidden")) {
-                    return true
-                }
+            if (key == "style" && isHiddenInlineStyle(value)) {
+                return true
             }
             if (key == "class") {
-                val tokens = value.split(Regex("\\s+"))
+                val tokens = value.split(Regex("\\s+")).filter { it.isNotEmpty() }
                 if (tokens.any { it in HIDDEN_CSS_CLASS_TOKENS }) {
+                    return true
+                }
+                if ("collapse" in tokens && "show" !in tokens) {
                     return true
                 }
             }
         }
         return false
+    }
+
+    /**
+     * Returns true only when a clipping ancestor has real populated bounds along one axis
+     * and zero size along the other (e.g. a 340×0 slide-down password wrapper). Deliberately
+     * returns false for 0×0 unpopulated virtual container nodes (common on GeckoView) so
+     * normal visible Tailwind `overflow-hidden` login cards are never falsely hidden.
+     */
+    internal fun isCollapsedClippingBounds(width: Int, height: Int): Boolean {
+        return (width > 0 && height == 0) || (height > 0 && width == 0)
+    }
+
+    internal fun isOverflowClippingHtmlElement(attributes: List<Pair<String, String>>): Boolean {
+        for ((rawKey, rawValue) in attributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawValue.lowercase(Locale.ROOT).trim()
+            if (key == "class") {
+                val tokens = value.split(Regex("\\s+"))
+                if (tokens.any { it in OVERFLOW_CLIP_CSS_CLASS_TOKENS }) {
+                    return true
+                }
+            }
+            if (key == "style") {
+                for (decl in value.split(';')) {
+                    val colonIdx = decl.indexOf(':')
+                    if (colonIdx <= 0) continue
+                    val prop = decl.substring(0, colonIdx).trim()
+                    val propVal = decl.substring(colonIdx + 1)
+                        .substringBefore("!important")
+                        .trim()
+                    if (prop == "overflow" || prop == "overflow-y" || prop == "overflow-x") {
+                        val parts = propVal.split(Regex("\\s+"))
+                        if (parts.any { it == "hidden" || it == "clip" }) {
+                            return true
+                        }
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isHiddenInlineStyle(styleValue: String): Boolean {
+        for (decl in styleValue.split(';')) {
+            val colonIdx = decl.indexOf(':')
+            if (colonIdx <= 0) continue
+            val prop = decl.substring(0, colonIdx).trim().lowercase(Locale.ROOT)
+            val rawVal = decl.substring(colonIdx + 1)
+                .substringBefore("!important")
+                .trim()
+                .lowercase(Locale.ROOT)
+            when (prop) {
+                "display" -> if (rawVal == "none") return true
+                "visibility" -> if (rawVal == "hidden" || rawVal == "collapse") return true
+                "opacity" -> if (isCssZero(rawVal)) return true
+                "height", "max-height", "width", "max-width" -> if (isCssZeroLength(rawVal)) return true
+                "pointer-events" -> if (rawVal == "none") return true
+                "clip-path" -> {
+                    val compact = rawVal.replace(" ", "")
+                    if (compact == "inset(50%)" || compact == "inset(100%)") return true
+                }
+                "transform" -> {
+                    val compact = rawVal.replace(" ", "")
+                    if (compact.contains("scale(0)") ||
+                        compact.contains("scaley(0)") ||
+                        compact.contains("scalex(0)")
+                    ) {
+                        return true
+                    }
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isCssZero(rawVal: String): Boolean {
+        val cleaned = rawVal.removeSuffix("%").trim()
+        val parsed = cleaned.toDoubleOrNull() ?: return false
+        return parsed == 0.0
+    }
+
+    private val CSS_ZERO_LENGTH_REGEX = Regex("""^[+-]?(?:0+(?:\.0+)?|\.0+)(?:px|rem|em|%|vh|vw|vmin|vmax|pt|cm|mm|in|ch|ex)?$""")
+
+    private fun isCssZeroLength(rawVal: String): Boolean {
+        return CSS_ZERO_LENGTH_REGEX.matches(rawVal)
     }
 
     fun isFillableTextNode(node: AssistStructure.ViewNode): Boolean {
@@ -1113,11 +1215,16 @@ object AutofillStructureParser {
             }
         }
 
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
-        val isPasswordVariation = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        val isPasswordVariation =
+            (inputClass == InputType.TYPE_CLASS_TEXT && (
+                variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+                variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            )) ||
+            (inputClass == InputType.TYPE_CLASS_NUMBER &&
+                variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD)
         if (isPasswordVariation) return true
 
         val cleanId = idEntry?.lowercase(Locale.ROOT) ?: ""
@@ -1245,9 +1352,12 @@ object AutofillStructureParser {
         idEntry: String?,
         hintText: String?
     ): Boolean {
-        if ((inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) return true
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
-        if (variation == InputType.TYPE_TEXT_VARIATION_URI) return true
+        if (inputClass == InputType.TYPE_CLASS_TEXT) {
+            if ((inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) return true
+            if (variation == InputType.TYPE_TEXT_VARIATION_URI) return true
+        }
 
         val cleanId = idEntry?.lowercase(Locale.ROOT) ?: ""
         val cleanHint = hintText?.lowercase(Locale.ROOT) ?: ""
@@ -1310,9 +1420,12 @@ object AutofillStructureParser {
 
         if (isNonLoginInput(inputType, idEntry, hintText)) return false
 
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
-        val isEmailVariation = variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+        val isEmailVariation = inputClass == InputType.TYPE_CLASS_TEXT && (
+            variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
             variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+        )
         if (isEmailVariation) return true
 
         val cleanId = idEntry?.lowercase(Locale.ROOT) ?: ""

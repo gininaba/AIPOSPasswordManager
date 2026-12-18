@@ -16,12 +16,15 @@ Welcome to **AIPOS Password Manager**, your offline, highly secure credentials v
 ## 2. Managing Passwords & API Keys
 
 - **Adding Credentials, Secure Notes & PINs**: Tap the floating `+` button at the bottom right to add a password entry or API key. Only **Title** is required—Username and Password are optional so you can store secure notes, recovery codes, or PINs cleanly.
-- **Encrypted Notes at Rest**: Notes on both Passwords and API Keys are encrypted individually with AES-256-GCM at rest. Vault list cards display a neutral `"Encrypted note"` preview so sensitive note text never leaks on screen while scrolling.
-- **1-Tap Inline Password Generation & Re-Roll**:
-  - In the Add/Edit Password screen, tap the **Generate** button next to the password field to immediately generate a strong random password right inside the input field.
-  - The generated password automatically reveals (`passwordVisible = true`) with a haptic pulse so you can inspect it instantly.
-  - Want a different password? Simply tap **Generate** again as many times as you like to re-roll new passwords on the fly.
-  - Need custom length or symbol rules? Tap the **Tune** icon next to Generate to open the full Password Generator sheet, adjust options, and tap the full-width **Use This Password** button to insert it into your form.
+- **Encrypted Notes at Rest & Full-Screen Direct Editing**: Notes on both Passwords and API Keys are encrypted individually with AES-256-GCM at rest. Vault list cards display a neutral `"Encrypted note"` preview so sensitive note text never leaks while scrolling.
+  - On any Password or API Key detail view, use the **Copy**, **Expand** (`OpenInFull`), or **Edit (pencil)** icons directly on the **Notes** card header to read or edit long notes full-screen—saving encrypted right in place without jumping back to the top of the screen. (Empty entries also offer a quick **"Tap to add encrypted notes"** row.)
+  - Inside Add/Edit forms, tap **Full Screen** above the Notes field to compose long notes or recovery codes comfortably with optional **Monospace (`</>`)** formatting, live line/character counts, and incognito keyboard protection.
+- **Password & Passphrase Generator (Up to 100 Chars + Offline EFF Wordlist)**:
+  - In the Add/Edit Password screen, tap **Generate Password** to roll a strong password right inside the input field, or tap the **Tune** icon (or open **Password Generator** from Home) for full controls:
+    - Switch between **Password** (`8`–`100` characters) and **Passphrase** (`3`–`12` words from the bundled 7,776-word offline EFF wordlist, with Capitalize and Include Number toggles).
+    - Exclude specific characters (or tap **Exclude ambiguous (`O0oIl1|`)**) and pick a separator (`None`, `-`, `_`, `.`, `Space`, or `Custom`) with every-`2..10`-char grouping in Password mode.
+    - **Tap directly inside the generated password/passphrase** to edit it manually—the entropy score (`bits`) updates live, and Passphrase mode verifies each word against the offline wordlist with green/amber pills.
+    - Tap **Use This Password** / **Use This Passphrase** to insert it directly into your entry form.
 - **Category Folder Badges**: Credential detail views for both Passwords and API Keys prominently display their assigned folder badge with a folder icon beneath the title for instant visual identification.
 - **Custom Icon Selection**: Personalize passwords and API keys with curated Material icons spanning *Developer & Cloud*, *Services & Web*, *Security & Devices*, and *General* categories to easily distinguish services across vault lists, detail views, and home favorites.
 - **2FA TOTP Support**: Add your 2FA secret or scan a QR code using the built-in offline camera scanner. Live 6-digit TOTP codes generate automatically with a countdown timer and auto-clear from the clipboard after **60 seconds**.
@@ -142,10 +145,10 @@ AIPOS Password Manager proactively audits your credentials 100% offline to keep 
 
 1. **1-Tap Manual Lock**:
    - Tap the **Lock** icon next to Settings in the top bar of the Home screen to lock your vault immediately at any time.
-2. **Screen Privacy (`FLAG_SECURE`), Theme-Matched Recents & Overlay Protection**:
+2. **Screen Privacy (`FLAG_SECURE`), Always Protect Lock Screen & Overlay Protection**:
    - Located in **Settings > Security > Screen Privacy** (enabled by default).
    - Blocks screenshots and screen recordings, renders a **theme-matched privacy card** in Android's Recent Apps overview (true-black `#000000` in Dark mode, clean white `#FFFFFF` in Light mode), hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking.
-   - You can temporarily toggle Screen Privacy off in Settings if you need to take a screenshot.
+   - If you turn **Screen Privacy** off in Settings to allow in-app screenshots, a sub-toggle **"Always Protect Lock Screen"** appears (ON by default) so your lock, setup, and Autofill/Passkey unlock screens stay protected unless you explicitly turn that off as well.
 3. **Biometric & Auto-Lock Timers**:
    - Configure automatic lock timers (**Immediately**, **1 Minute**, **5 Minutes**, **10 Minutes**, or **Never**).
    - Require `BIOMETRIC_STRONG`, Master Password, or Local Key File on app resume.

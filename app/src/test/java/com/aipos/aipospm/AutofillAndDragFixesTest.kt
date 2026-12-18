@@ -787,5 +787,60 @@ class AutofillAndDragFixesTest {
         // Out-of-range index falls back cleanly to full code
         assertEquals("405685", AutofillAuthActivity.resolveOtpFillValue("405685", 7))
     }
+
+    // -------------------------------------------------------------------------
+    // 8. SPA collapsed / hidden password fields (Buy Me a Coffee follow-up)
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun spaCollapsedHiddenPasswordElements_areDetectedWithoutFalsePositives() {
+        // Tailwind / SPA collapsed utility classes & HTML5 inert
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "transition-all opacity-0")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "max-h-0 overflow-hidden")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "h-0 w-full")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "w-0")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "invisible")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "scale-y-0")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "pointer-events-none")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "collapse")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("inert" to "")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("inert" to "true")))
+
+        // Structured inline CSS collapse declarations
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "opacity: 0; transition: opacity 200ms")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "opacity: 0.0 !important;")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "max-height: 0px; overflow: hidden")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "height: 0;")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "width: 0rem")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "pointer-events: none")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "transform: scaleY(0)")))
+        assertTrue(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "clip-path: inset(50%)")))
+
+        // Negative cases: MUST NOT false-positive on visible CSS properties or responsive classes
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "opacity: 0.9;")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "opacity: 1")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "min-height: 0; display: flex;")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "line-height: 0;")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "height: 0.5rem;")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("style" to "height: 48px; max-height: none;")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "overflow-hidden rounded-lg")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "collapse show")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("class" to "sm:hidden opacity-100")))
+        assertFalse(AutofillStructureParser.isHiddenHtmlElement(listOf("inert" to "false")))
+
+        // Overflow-clipping wrapper detection for zero-height ancestor bounds checks
+        assertTrue(AutofillStructureParser.isOverflowClippingHtmlElement(listOf("class" to "overflow-hidden transition-all")))
+        assertTrue(AutofillStructureParser.isOverflowClippingHtmlElement(listOf("class" to "overflow-y-hidden")))
+        assertTrue(AutofillStructureParser.isOverflowClippingHtmlElement(listOf("style" to "overflow: hidden;")))
+        assertTrue(AutofillStructureParser.isOverflowClippingHtmlElement(listOf("style" to "overflow-y: clip !important")))
+        assertFalse(AutofillStructureParser.isOverflowClippingHtmlElement(listOf("class" to "flex flex-col")))
+        assertFalse(AutofillStructureParser.isOverflowClippingHtmlElement(listOf("style" to "overflow: visible")))
+
+        // Collapsed clipping bounds: require real populated size on one axis so 0x0 GeckoView containers never false-positive
+        assertTrue(AutofillStructureParser.isCollapsedClippingBounds(width = 340, height = 0))
+        assertTrue(AutofillStructureParser.isCollapsedClippingBounds(width = 0, height = 48))
+        assertFalse(AutofillStructureParser.isCollapsedClippingBounds(width = 0, height = 0))
+        assertFalse(AutofillStructureParser.isCollapsedClippingBounds(width = 340, height = 48))
+    }
 }
 

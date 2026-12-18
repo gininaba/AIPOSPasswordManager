@@ -12,6 +12,7 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.Window
 import android.view.WindowManager
 import com.aipos.aipospm.R
 import com.aipos.aipospm.data.AppThemeMode
@@ -32,12 +33,31 @@ import com.aipos.aipospm.data.AppThemeMode
 object WindowSecurityHelper {
 
     fun applyOverlayProtection(activity: Activity) {
-        activity.window?.decorView?.filterTouchesWhenObscured = true
+        activity.window?.let { applyOverlayProtection(it) }
+    }
+
+    fun applyOverlayProtection(window: Window) {
+        window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                activity.window?.setHideOverlayWindows(true)
+                window.setHideOverlayWindows(true)
             }
         }
+    }
+
+    /**
+     * Evaluates whether FLAG_SECURE and the Recent Apps privacy card should be active for a window.
+     * - When general Screen Privacy is ON: always protected everywhere.
+     * - When Screen Privacy is OFF and Always Protect Lock Screen is ON (default):
+     *   lock, setup, and authentication windows remain protected (#29).
+     * - When both are OFF: screenshots and Recent Apps previews are allowed everywhere.
+     */
+    internal fun shouldProtectWindow(
+        isScreenSecurityEnabled: Boolean,
+        isProtectLockScreenEnabled: Boolean,
+        isLockOrAuthScreen: Boolean
+    ): Boolean {
+        return isScreenSecurityEnabled || (isProtectLockScreenEnabled && isLockOrAuthScreen)
     }
 
     internal fun resolveEffectiveDarkTheme(

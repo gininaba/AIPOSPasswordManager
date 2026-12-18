@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -61,6 +62,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import com.aipos.aipospm.security.ClipboardHelper
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.FullScreenNotesDialog
+import com.aipos.aipospm.ui.components.NotesDialogMode
 import com.aipos.aipospm.ui.theme.semanticColors
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -89,11 +92,20 @@ fun ApiKeyDetailScreen(
     var keyVisible by remember { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
     var isKeyCopied by remember { mutableStateOf(false) }
+    var isNotesCopied by remember { mutableStateOf(false) }
+    var notesDialogMode by remember { mutableStateOf<NotesDialogMode?>(null) }
 
     LaunchedEffect(isKeyCopied) {
         if (isKeyCopied) {
             kotlinx.coroutines.delay(1500)
             isKeyCopied = false
+        }
+    }
+
+    LaunchedEffect(isNotesCopied) {
+        if (isNotesCopied) {
+            kotlinx.coroutines.delay(1500)
+            isNotesCopied = false
         }
     }
 
@@ -110,6 +122,27 @@ fun ApiKeyDetailScreen(
 
     val entry = uiState.selectedApiKey
     val decryptedKey = uiState.decryptedApiKey
+
+    val activeNotesDialogMode = notesDialogMode
+    if (activeNotesDialogMode != null && entry != null) {
+        FullScreenNotesDialog(
+            title = entry.serviceName,
+            initialNotes = uiState.decryptedNotes,
+            initialMode = activeNotesDialogMode,
+            confirmLabel = "Save",
+            showEncryptedBadge = true,
+            onSave = { updatedNotes ->
+                apiKeyViewModel.updateApiKeyNotes(entry, updatedNotes) { saved ->
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            if (saved) "Notes saved" else "Failed to save notes"
+                        )
+                    }
+                }
+            },
+            onDismiss = { notesDialogMode = null }
+        )
+    }
 
     if (showDeleteDialog) {
         AlertDialog(
@@ -335,8 +368,8 @@ fun ApiKeyDetailScreen(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(12.dp))
                 if (uiState.decryptedNotes.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -344,16 +377,100 @@ fun ApiKeyDetailScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                         )
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Notes",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Notes",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = {
+                                            ClipboardHelper.copyAndScheduleClear(context, "Notes", uiState.decryptedNotes)
+                                            isNotesCopied = true
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Notes copied (clears in 30s)")
+                                            }
+                                        },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isNotesCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                            contentDescription = if (isNotesCopied) "Copied" else "Copy notes",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = if (isNotesCopied) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { notesDialogMode = NotesDialogMode.VIEW },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.OpenInFull,
+                                            contentDescription = "Expand notes full screen",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { notesDialogMode = NotesDialogMode.EDIT },
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit notes directly",
+                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = uiState.decryptedNotes,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(end = 8.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Card(
+                        onClick = { notesDialogMode = NotesDialogMode.EDIT },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Notes",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Tap to add encrypted notes or environment details",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Add notes",
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
                             )
                         }
                     }

@@ -22,6 +22,7 @@ AIPOS Password Manager is engineered around three core security tenets:
 | **Offline Passkeys (WebAuthn / FIDO2)** | ES256 (ECDSA P-256 / `secp256r1`) | Local keypair generation (`SHA256withECDSA`), COSE/CBOR attestation & assertion signing, AAGUID `6169706f-732d-706d-4a10-8f3c52e79b01`, private keys encrypted at rest via `CryptoManager`, strict `CredentialManager` caller & `rpId` verification. |
 | **Metadata & Preferences** | `EncryptedSharedPreferences` | Keys encrypted using `AES256_SIV`, values using `AES256_GCM`. Stores auth salts, verifier hashes, lockout state, and security toggles. |
 | **Biometric Authentication** | AndroidX Biometric API | Enforces `BIOMETRIC_STRONG` (hardware fingerprint or Class 3 / 3D face unlock). |
+| **Offline Passphrase Wordlist** | EFF Large Wordlist (`7,776` words, CC-BY-3.0) | Bundled offline in `assets/eff_large_wordlist.txt` (~24.6 KB compressed); sampled uniformly via `SecureRandom` (`12.925 bits/word`) with zero network calls. |
 
 ---
 
@@ -80,8 +81,8 @@ sequenceDiagram
 - **Sensitive Auto-Clearing Clipboard**: `ClipboardHelper` marks copied secrets with `ClipDescription.EXTRA_IS_SENSITIVE` (Android 13+) to hide OS clipboard previews, auto-clears standard credentials after **30 seconds**, and auto-clears copied 2FA TOTP codes after **60 seconds** (accounting for TOTP window rollover). Sequential copies cancel and reschedule prior clear timers cleanly.
 
 ### 4.4 Threat: Screen Scraping, Recent Apps Exposure & Tapjacking Overlays
-- **Screen Privacy (`FLAG_SECURE`) & Theme-Matched Recent Apps**: Enabled by default via `WindowSecurityHelper`. Applies `FLAG_SECURE`, sets a theme-matched window background and `ActivityManager.TaskDescription` (primary + background colors: true-black `#000000` in Dark mode and clean white `#FFFFFF` in Light mode), and uses transparent system bars so Recent Apps hides all vault contents without jarring color flashes.
-- **Overlay & Tapjacking Protection**: Declares `android.permission.HIDE_OVERLAY_WINDOWS` (hiding non-system overlay windows on Android 12+ / API 31+) and enforces `filterTouchesWhenObscured = true` on root content views across `MainActivity`, `AutofillAuthActivity`, `AutofillSaveActivity`, and `PasskeyAuthActivity` to drop obscured tap events.
+- **Screen Privacy (`FLAG_SECURE`), Granular Lock Screen Protection & Theme-Matched Recent Apps**: Enabled by default via `WindowSecurityHelper`. Applies `FLAG_SECURE`, sets a theme-matched window background and `ActivityManager.TaskDescription` (primary + background colors: true-black `#000000` in Dark mode and clean white `#FFFFFF` in Light mode), and uses transparent system bars so Recent Apps hides all vault contents without jarring color flashes. When general Screen Privacy is switched OFF in Settings, an **"Always Protect Lock Screen"** sub-toggle (default **ON**, stored in `EncryptedSharedPreferences` and backed up in v8 `AppSettingsBackup`) continues protecting `MainActivity` whenever locked (`!isAuthenticated`, `Auth`, `Setup`—including synchronously inside `lockVault()` on `ACTION_SCREEN_OFF`) as well as `AutofillAuthActivity`, `PasskeyAuthActivity`, and `AutofillSaveActivity` unless explicitly disabled.
+- **Overlay & Tapjacking Protection**: Declares `android.permission.HIDE_OVERLAY_WINDOWS` (hiding non-system overlay windows on Android 12+ / API 31+) and enforces `filterTouchesWhenObscured = true` across `MainActivity`, `AutofillAuthActivity`, `AutofillSaveActivity`, `PasskeyAuthActivity`, and modal full-screen windows such as `FullScreenNotesDialog` (which also inherits `FLAG_SECURE`, wraps inputs in `IncognitoInputContainer`, and keeps draft notes strictly in volatile RAM).
 
 ### 4.5 Threat: Malicious App Phishing & Unauthorized Autofill / Passkey Interception
 - **Authenticated Autofill Datasets**: `AiposAutofillService` never returns plaintext decrypted credentials in unauthenticated `FillResponse` datasets. Every suggestion requires biometric, Master Password, or Local Key File authentication via `AutofillAuthActivity` (or a strictly domain-scoped **45-second** 2-step session grace cache in `AutofillSessionCache` that auto-expires and clears on lock).
@@ -94,3 +95,19 @@ sequenceDiagram
 
 ### 4.7 Threat: Weak Master Passwords, Breached & Reused Credentials
 - **Offline Breach & Reuse Auditing**: `PasswordBreachChecker` evaluates passwords 100% offline against a bundled dataset of weak/breached passwords, while single-pass HMAC fingerprinting identifies reused passwords across entries. Blank passwords and non-weak 4–5 digit PINs are excluded from false-positive compromise flags, and users can mark intentional exceptions with per-entry **Ignore security warnings**.
+
+---
+
+## 5. APK Signature Verification
+
+Official **GitHub Releases**, **Obtainium**, and **F-Droid** APKs (verified via F-Droid Reproducible Builds with `AllowedAPKSigningKeys`) all share the exact same developer signing certificate (`CN=Gin Inaba`, APK Signature Scheme v2+). Users can verify APK authenticity via [AppVerifier](https://github.com/soupslurpr/AppVerifier) / [AppVerifierBG](https://github.com/RoundSalmon4/AppVerifierBG):
+
+```text
+com.aipos.aipospm
+1B:36:20:A7:EC:39:D9:B0:2B:D1:29:60:D2:43:A1:35:5E:DE:F2:13:C6:4D:50:56:FC:FC:E8:CD:50:04:B0:46
+```
+
+Or via `apksigner verify --print-certs <apk-file>`:
+- **SHA-256 digest:** `1b3620a7ec39d9b02bd12960d243a1355edef213c64d5056fcfce8cd5004b046`
+
+*Because F-Droid independently compiles AIPOS from source and verifies byte-for-byte reproducibility against the signed release APK, installs from F-Droid, GitHub Releases, and Obtainium are cryptographically identical and cross-upgradeable.*

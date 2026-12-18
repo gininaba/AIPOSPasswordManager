@@ -5,6 +5,11 @@ import android.net.Uri
 import com.aipos.aipospm.MainActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -673,6 +678,23 @@ fun SettingsScreen(
                         checked = authState.isScreenSecurityEnabled,
                         onCheckedChange = { authViewModel.setScreenSecurity(it) }
                     )
+
+                    AnimatedVisibility(
+                        visible = !authState.isScreenSecurityEnabled,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            SettingsGroupDivider()
+                            SettingsSwitchRow(
+                                title = "Always Protect Lock Screen",
+                                subtitle = "Keep screenshots blocked and Recent Apps hidden on lock, setup, and unlock screens",
+                                checked = authState.isProtectLockScreenEnabled,
+                                onCheckedChange = { authViewModel.setProtectLockScreen(it) },
+                                modifier = Modifier.padding(start = 12.dp)
+                            )
+                        }
+                    }
 
                     SettingsGroupDivider()
 
