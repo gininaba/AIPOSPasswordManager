@@ -53,10 +53,12 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,6 +93,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.PasswordEntry
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.CryptoManager
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.WindowSecurityHelper
@@ -187,6 +190,7 @@ class AutofillAuthActivity : FragmentActivity() {
     private val masterPasswordManager by lazy { MasterPasswordManager.getInstance(this) }
     private val cryptoManager by lazy { CryptoManager.shared }
     private val database by lazy { AppDatabase.getInstance(this) }
+    private val vaultPrefs by lazy { VaultPreferencesManager.getInstance(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -340,6 +344,19 @@ class AutofillAuthActivity : FragmentActivity() {
         var isVerifying by remember { mutableStateOf(false) }
         var errorMessage by remember { mutableStateOf<String?>(null) }
         val isKeyFileEnabled = remember { masterPasswordManager.isKeyFileEnabled() }
+        var pendingAppTrustEntry by remember { mutableStateOf<PasswordEntry?>(null) }
+
+        fun shouldRequireAppTrustConfirmation(entry: PasswordEntry): Boolean {
+            if (!webDomain.isNullOrBlank()) return false
+            val pkg = targetPackage?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            val trustedLinks = vaultPrefs.getTrustedAutofillAppLinks()
+            return AutofillMatcher.classifyMatchTrust(
+                entry = entry,
+                webDomain = null,
+                packageName = pkg,
+                trustedAppLinks = trustedLinks
+            ) == MatchTrustLevel.UNVERIFIED_APP_HEURISTIC
+        }
 
         val keyFileLauncher = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenDocument()
@@ -360,7 +377,10 @@ class AutofillAuthActivity : FragmentActivity() {
                                 database.passwordDao().getActivePasswordByIdSync(targetEntryId)
                             }
                             if (entry != null) {
-                                if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
+                                if (shouldRequireAppTrustConfirmation(entry)) {
+                                    pendingAppTrustEntry = entry
+                                    currentMode = MODE_PICKER
+                                } else if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                                     fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                 } else {
                                     fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
@@ -397,7 +417,12 @@ class AutofillAuthActivity : FragmentActivity() {
             lifecycleScope.launch(Dispatchers.IO) {
                 val entry = database.passwordDao().getActivePasswordByIdSync(targetEntryId)
                 if (entry != null) {
-                    if (initialMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
+                    if (shouldRequireAppTrustConfirmation(entry)) {
+                        withContext(Dispatchers.Main) {
+                            pendingAppTrustEntry = entry
+                            currentMode = MODE_PICKER
+                        }
+                    } else if (initialMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                         fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = fromRealAuth)
                     } else {
                         fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth)
@@ -464,7 +489,8 @@ class AutofillAuthActivity : FragmentActivity() {
                         }
                     }
                 }
-                val matched = AutofillMatcher.findMatches(loaded, webDomain, targetPackage)
+                val trustedLinks = vaultPrefs.getTrustedAutofillAppLinks()
+                val matched = AutofillMatcher.findMatches(loaded, webDomain, targetPackage, trustedLinks)
                 allPasswords = loaded
                 suggestedPasswords = matched
             }
@@ -480,7 +506,7 @@ class AutofillAuthActivity : FragmentActivity() {
         }
 
         val shouldShowSheet = showPasswordSheet ||
-            (isAuthenticated && (currentMode == MODE_PICKER || currentMode == MODE_SUGGEST_PASSWORD))
+            (isAuthenticated && (pendingAppTrustEntry != null || currentMode == MODE_PICKER || currentMode == MODE_SUGGEST_PASSWORD))
 
         if (shouldShowSheet) {
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -503,6 +529,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     GoogleStyleSheetHeader(
                         title = when {
                             !isAuthenticated -> "Unlock AIPOS Autofill"
+                            pendingAppTrustEntry != null -> "Verify Native App"
                             currentMode == MODE_SUGGEST_PASSWORD -> "Suggest strong password"
                             else -> "AIPOS Password Manager"
                         },
@@ -554,7 +581,10 @@ class AutofillAuthActivity : FragmentActivity() {
                                                     database.passwordDao().getActivePasswordByIdSync(targetEntryId)
                                                 }
                                                 if (entry != null) {
-                                                    if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
+                                                    if (shouldRequireAppTrustConfirmation(entry)) {
+                                                        pendingAppTrustEntry = entry
+                                                        currentMode = MODE_PICKER
+                                                    } else if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                                                         fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                                     } else {
                                                         fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
@@ -572,6 +602,34 @@ class AutofillAuthActivity : FragmentActivity() {
                                             }
                                         }
                                     }
+                                }
+                            )
+                        }
+
+                        pendingAppTrustEntry != null -> {
+                            val entryToTrust = pendingAppTrustEntry!!
+                            val pkgName = targetPackage.orEmpty()
+                            val appLabel = remember(pkgName) {
+                                AutofillMatcher.resolveAppLabel(this@AutofillAuthActivity, pkgName) ?: pkgName
+                            }
+                            NativeAppTrustConfirmationSection(
+                                entryTitle = entryToTrust.title,
+                                entryUsername = entryToTrust.username,
+                                appLabel = appLabel,
+                                packageName = pkgName,
+                                onTrustAndFill = {
+                                    if (pkgName.isNotBlank()) {
+                                        vaultPrefs.addTrustedAutofillAppLink(entryToTrust.id, pkgName)
+                                    }
+                                    pendingAppTrustEntry = null
+                                    onCredentialSelected(entryToTrust)
+                                },
+                                onFillOnce = {
+                                    pendingAppTrustEntry = null
+                                    onCredentialSelected(entryToTrust)
+                                },
+                                onCancel = {
+                                    pendingAppTrustEntry = null
                                 }
                             )
                         }
@@ -630,10 +688,137 @@ class AutofillAuthActivity : FragmentActivity() {
                                 onSearchQueryChange = { searchQuery = it },
                                 canSuggestPassword = canFillPassword,
                                 onSuggestPasswordClick = { currentMode = MODE_SUGGEST_PASSWORD },
-                                onCredentialSelected = onCredentialSelected
+                                onCredentialSelected = { entry ->
+                                    if (shouldRequireAppTrustConfirmation(entry)) {
+                                        pendingAppTrustEntry = entry
+                                    } else {
+                                        onCredentialSelected(entry)
+                                    }
+                                }
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun NativeAppTrustConfirmationSection(
+        entryTitle: String,
+        entryUsername: String,
+        appLabel: String,
+        packageName: String,
+        onTrustAndFill: () -> Unit,
+        onFillOnce: () -> Unit,
+        onCancel: () -> Unit
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "Confirm App Identity",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Because AIPOS is 100% offline, it cannot verify native app signatures online. Confirm you recognize this exact Android package before filling.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Target App",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = appLabel,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = "Credential to Fill",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (entryUsername.isNotBlank()) "$entryTitle ($entryUsername)" else entryTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            Button(
+                onClick = onTrustAndFill,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Trust & Link App")
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onFillOnce,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("Fill Once")
+                }
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Cancel")
                 }
             }
         }

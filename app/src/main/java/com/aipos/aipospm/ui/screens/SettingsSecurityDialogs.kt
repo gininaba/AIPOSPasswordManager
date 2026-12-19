@@ -1,9 +1,11 @@
 package com.aipos.aipospm.ui.screens
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -22,15 +24,20 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -61,9 +68,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aipos.aipospm.MainActivity
 import com.aipos.aipospm.autofill.AutofillMatcher
+import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.ClipboardHelper
 import com.aipos.aipospm.security.KeyFileCrypto
 import com.aipos.aipospm.security.MasterPasswordManager
+import com.aipos.aipospm.security.PdfExportOptions
 import com.aipos.aipospm.ui.theme.semanticColors
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
 import kotlinx.coroutines.Dispatchers
@@ -986,6 +995,607 @@ internal fun SetBackupPasswordDialog(
                 enabled = !isBackupInProgress && !isVerifyingMaster
             ) {
                 Text("Cancel")
+            }
+        }
+    )
+}
+
+/**
+ * Self-contained KeePass (.kdbx) unlock & import dialog (#30).
+ * Keeps password and key-file URI strictly in volatile RAM and zeroes password buffers on submit.
+ */
+@Composable
+internal fun KdbxImportDialog(
+    fileName: String?,
+    isImporting: Boolean,
+    errorMessage: String?,
+    onClearError: () -> Unit,
+    onDismiss: () -> Unit,
+    onUnlockAndImport: (passwordChars: CharArray?, keyFileUri: Uri?) -> Unit
+) {
+    val context = LocalContext.current
+    var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+    var keyFileUri by remember { mutableStateOf<Uri?>(null) }
+    var keyFileName by remember { mutableStateOf<String?>(null) }
+
+    val keyFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            keyFileUri = uri
+            keyFileName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) c.getString(idx) else null
+                    } else null
+                }
+            }.getOrNull() ?: "Selected key file"
+            onClearError()
+        }
+    }
+
+    val canSubmit = !isImporting && (password.isNotEmpty() || keyFileUri != null)
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isImporting) {
+                password = ""
+                onDismiss()
+            }
+        },
+        title = { Text("Unlock KeePass (.kdbx)") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Decrypt \"${fileName ?: "database.kdbx"}\" directly offline without creating an unencrypted CSV file.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = {
+                        password = it
+                        if (errorMessage != null) onClearError()
+                    },
+                    label = { Text("KeePass Master Password") },
+                    placeholder = { Text("Optional if using a key file only") },
+                    singleLine = true,
+                    enabled = !isImporting,
+                    modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false
+                    ),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                // Optional KeePass Key File row
+                if (keyFileUri == null) {
+                    OutlinedButton(
+                        onClick = {
+                            MainActivity.setExpectingExternalActivity(true)
+                            keyFilePickerLauncher.launch(arrayOf("*/*"))
+                        },
+                        enabled = !isImporting,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Attach Key File (Optional)")
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = keyFileName ?: "Key file attached",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    keyFileUri = null
+                                    keyFileName = null
+                                },
+                                enabled = !isImporting,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Remove key file",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (isImporting) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Decrypting KDBX database (Argon2 / AES-KDF)...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val chars = if (password.isNotEmpty()) password.toCharArray() else null
+                    password = ""
+                    onUnlockAndImport(chars, keyFileUri)
+                },
+                enabled = canSubmit
+            ) {
+                Text(if (isImporting) "Decrypting..." else "Unlock & Import")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    password = ""
+                    onDismiss()
+                },
+                enabled = !isImporting
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+/**
+ * Two-stage Printable PDF Emergency Sheet dialog (#31):
+ * 1) Vault owner re-authentication (Master Password, Biometric Unlock, or Local Key File).
+ * 2) Explicit unencrypted plaintext physical-backup warning + section selection checkboxes.
+ */
+@Composable
+internal fun EmergencyPdfExportDialog(
+    authViewModel: AuthViewModel,
+    canUseBiometric: Boolean,
+    isBiometricEnabled: Boolean,
+    isKeyFileEnabled: Boolean,
+    isExporting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmedForPdfExport: (PdfExportOptions) -> Unit
+) {
+    val context = LocalContext.current
+    val semantic = MaterialTheme.semanticColors
+
+    var isVerified by remember { mutableStateOf(false) }
+    var verifyPassword by remember { mutableStateOf("") }
+    var verifyPasswordVisible by remember { mutableStateOf(false) }
+    var verifyError by remember { mutableStateOf<String?>(null) }
+    var isVerifying by remember { mutableStateOf(false) }
+
+    var includePasswords by remember { mutableStateOf(true) }
+    var includeApiKeys by remember { mutableStateOf(true) }
+    var includePasskeySummary by remember { mutableStateOf(true) }
+    var includeNotes by remember { mutableStateOf(true) }
+    var includeTotpSecrets by remember { mutableStateOf(true) }
+    var includeTotpQrCodes by remember { mutableStateOf(true) }
+
+    val keyFileAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            isVerifying = true
+            verifyError = null
+            authViewModel.verifyKeyFileForAction(uri) { ok, err ->
+                isVerifying = false
+                if (ok) {
+                    isVerified = true
+                    verifyPassword = ""
+                    verifyError = null
+                } else {
+                    verifyError = err ?: "Key file did not match."
+                }
+            }
+        }
+    }
+
+    val options = PdfExportOptions(
+        includePasswords = includePasswords,
+        includeApiKeys = includeApiKeys,
+        includePasskeySummary = includePasskeySummary,
+        includeNotes = includeNotes,
+        includeTotpSecrets = includeTotpSecrets,
+        includeTotpQrCodes = includeTotpSecrets && includeTotpQrCodes
+    )
+
+    AlertDialog(
+        onDismissRequest = { if (!isVerifying && !isExporting) onDismiss() },
+        title = {
+            Text(if (!isVerified) "Verify Identity" else "Printable PDF Emergency Sheet")
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!isVerified) {
+                    Text(
+                        text = "Because a printable PDF backup is unencrypted, please confirm you are the vault owner before exporting.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    OutlinedTextField(
+                        value = verifyPassword,
+                        onValueChange = {
+                            verifyPassword = it
+                            verifyError = null
+                        },
+                        label = { Text("Master Password") },
+                        singleLine = true,
+                        enabled = !isVerifying,
+                        modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = if (verifyPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            autoCorrectEnabled = false
+                        ),
+                        trailingIcon = {
+                            IconButton(onClick = { verifyPasswordVisible = !verifyPasswordVisible }) {
+                                Icon(
+                                    imageVector = if (verifyPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (verifyPasswordVisible) "Hide password" else "Show password"
+                                )
+                            }
+                        },
+                        isError = verifyError != null,
+                        supportingText = verifyError?.let { err ->
+                            { Text(err, color = MaterialTheme.colorScheme.error) }
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    if (canUseBiometric && isBiometricEnabled) {
+                        val activity = remember(context) { context.findFragmentActivity() }
+                        if (activity != null) {
+                            FilledTonalButton(
+                                onClick = {
+                                    verifyError = null
+                                    BiometricHelper().authenticate(
+                                        activity = activity,
+                                        onSuccess = {
+                                            isVerified = true
+                                            verifyPassword = ""
+                                            verifyError = null
+                                        },
+                                        onError = { err -> verifyError = err }
+                                    )
+                                },
+                                enabled = !isVerifying,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Verify with Biometrics")
+                            }
+                        }
+                    }
+
+                    if (isKeyFileEnabled) {
+                        OutlinedButton(
+                            onClick = {
+                                MainActivity.setExpectingExternalActivity(true)
+                                keyFileAuthLauncher.launch(arrayOf("*/*"))
+                            },
+                            enabled = !isVerifying,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Verify with Local Key File")
+                        }
+                    }
+                } else {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = semantic.dangerContainer)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = semantic.onDangerContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Unencrypted File Warning: Anyone who can read this PDF will see your selected secrets in plain text. Print it offline and permanently delete the PDF afterward.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = semantic.onDangerContainer
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Sections to Include",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    PdfCheckboxRow("Passwords & Logins", includePasswords) { includePasswords = it }
+                    if (includePasswords) {
+                        PdfCheckboxRow("2FA TOTP Secrets (Base32)", includeTotpSecrets, indent = true) {
+                            includeTotpSecrets = it
+                        }
+                        if (includeTotpSecrets) {
+                            PdfCheckboxRow("Scannable 2FA QR Codes", includeTotpQrCodes, indent = true) {
+                                includeTotpQrCodes = it
+                            }
+                        }
+                    }
+                    PdfCheckboxRow("API Keys & Tokens", includeApiKeys) { includeApiKeys = it }
+                    PdfCheckboxRow("Encrypted Notes", includeNotes) { includeNotes = it }
+                    PdfCheckboxRow("Passkeys Inventory (Metadata Only)", includePasskeySummary) {
+                        includePasskeySummary = it
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!isVerified) {
+                TextButton(
+                    onClick = {
+                        if (isVerifying) return@TextButton
+                        val entered = verifyPassword
+                        isVerifying = true
+                        verifyError = null
+                        authViewModel.verifyMasterPasswordForAction(entered) { ok, err ->
+                            isVerifying = false
+                            if (ok) {
+                                isVerified = true
+                                verifyPassword = ""
+                                verifyError = null
+                            } else {
+                                verifyError = err ?: "Incorrect master password"
+                            }
+                        }
+                    },
+                    enabled = !isVerifying && verifyPassword.isNotBlank()
+                ) {
+                    Text(if (isVerifying) "Verifying..." else "Continue")
+                }
+            } else {
+                TextButton(
+                    onClick = { onConfirmedForPdfExport(options) },
+                    enabled = !isExporting && options.hasAnyContentSelected
+                ) {
+                    Text(if (isExporting) "Generating..." else "Save PDF")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    verifyPassword = ""
+                    onDismiss()
+                },
+                enabled = !isVerifying && !isExporting
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PdfCheckboxRow(
+    label: String,
+    checked: Boolean,
+    indent: Boolean = false,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(start = if (indent) 20.dp else 0.dp, top = 2.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+internal fun EmergencyPdfPostExportDialog(
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Emergency PDF Saved") },
+        text = {
+            Text(
+                text = "Your unencrypted emergency backup sheet has been generated offline.\n\n" +
+                    "For your security:\n" +
+                    "1. Print the PDF on a trusted offline/local printer.\n" +
+                    "2. Store the paper printout in a locked safe or secure physical location.\n" +
+                    "3. Permanently delete the .pdf file from your device, computer, and Trash right after printing.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Got It")
+            }
+        }
+    )
+}
+
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
+
+/**
+ * Dialog for viewing and revoking explicit Native App Autofill Trust Links (Phishing Guard §1.7).
+ */
+@Composable
+internal fun TrustedAutofillAppsDialog(
+    trustedLinks: Set<String>,
+    entryTitlesById: Map<Int, String>,
+    onRemoveLink: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val sortedLinks = remember(trustedLinks) { trustedLinks.sorted() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Trusted Autofill Apps") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Native Android apps you explicitly trusted to receive 1-tap autofill chips for specific vault entries.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (sortedLinks.isEmpty()) {
+                    Text(
+                        text = "No linked native apps yet. When you autofill a native app that isn't linked by an androidapp:// URL, AIPOS will ask you to verify its package name first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                } else {
+                    sortedLinks.forEach { linkKey ->
+                        val parsed = com.aipos.aipospm.data.VaultPreferencesManager.parseTrustedAppLinkKey(linkKey)
+                        val entryTitle = parsed?.first?.let { entryTitlesById[it] } ?: "Entry #${parsed?.first ?: "?"}"
+                        val pkgName = parsed?.second ?: linkKey
+                        val appLabel = remember(pkgName) {
+                            AutofillMatcher.resolveAppLabel(context, pkgName)
+                        }
+
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (!appLabel.isNullOrBlank()) "$appLabel → $entryTitle" else entryTitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = pkgName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveLink(linkKey) },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DeleteOutline,
+                                        contentDescription = "Revoke app trust",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
             }
         }
     )

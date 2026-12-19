@@ -26,6 +26,8 @@
 -keep enum com.aipos.aipospm.data.SortOption { *; }
 -keep enum com.aipos.aipospm.data.AppThemeMode { *; }
 -keep enum com.aipos.aipospm.data.CategoryType { *; }
+-keep enum com.aipos.aipospm.security.GeneratorMode { *; }
+-keep enum com.aipos.aipospm.security.SeparatorPreset { *; }
 
 # Compile-time-only JSR-305 annotations referenced by Tink (androidx.security:security-crypto)
 -dontwarn javax.annotation.Nullable

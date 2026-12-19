@@ -4,7 +4,9 @@ import android.app.Application
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.GeneratorMode
+import com.aipos.aipospm.security.GeneratorPreferences
 import com.aipos.aipospm.security.PassphraseWordCheck
 import com.aipos.aipospm.security.PassphraseWordlistLoader
 import com.aipos.aipospm.security.PasswordBreachChecker
@@ -49,8 +51,53 @@ data class GeneratorUiState(
 
 class PasswordGeneratorViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val _uiState = MutableStateFlow(GeneratorUiState())
+    private val vaultPrefs = VaultPreferencesManager.getInstance(application)
+
+    private val _uiState = MutableStateFlow(loadInitialUiState())
     val uiState: StateFlow<GeneratorUiState> = _uiState.asStateFlow()
+
+    private fun loadInitialUiState(): GeneratorUiState {
+        val saved = vaultPrefs.getGeneratorPreferences()
+        return GeneratorUiState(
+            mode = saved.mode,
+            length = saved.length,
+            useUppercase = saved.useUppercase,
+            useLowercase = saved.useLowercase,
+            useDigits = saved.useDigits,
+            useSymbols = saved.useSymbols,
+            excludedChars = saved.excludedChars,
+            passwordSeparatorPreset = saved.passwordSeparatorPreset,
+            passwordCustomSeparator = saved.passwordCustomSeparator,
+            passwordGroupSize = saved.passwordGroupSize,
+            wordCount = saved.wordCount,
+            capitalizeWords = saved.capitalizeWords,
+            includeNumber = saved.includeNumber,
+            passphraseSeparatorPreset = saved.passphraseSeparatorPreset,
+            passphraseCustomSeparator = saved.passphraseCustomSeparator
+        )
+    }
+
+    private fun persistGeneratorPreferences(state: GeneratorUiState) {
+        vaultPrefs.saveGeneratorPreferences(
+            GeneratorPreferences(
+                mode = state.mode,
+                length = state.length,
+                useUppercase = state.useUppercase,
+                useLowercase = state.useLowercase,
+                useDigits = state.useDigits,
+                useSymbols = state.useSymbols,
+                excludedChars = state.excludedChars,
+                passwordSeparatorPreset = state.passwordSeparatorPreset,
+                passwordCustomSeparator = state.passwordCustomSeparator,
+                passwordGroupSize = state.passwordGroupSize,
+                wordCount = state.wordCount,
+                capitalizeWords = state.capitalizeWords,
+                includeNumber = state.includeNumber,
+                passphraseSeparatorPreset = state.passphraseSeparatorPreset,
+                passphraseCustomSeparator = state.passphraseCustomSeparator
+            )
+        )
+    }
 
     // In-memory handoff channel (avoids serializing plaintext passwords to SavedStateHandle/Bundle)
     private val _pendingGeneratedPassword = MutableStateFlow<String?>(null)
@@ -105,7 +152,9 @@ class PasswordGeneratorViewModel(application: Application) : AndroidViewModel(ap
 
     fun setMode(mode: GeneratorMode) {
         if (_uiState.value.mode == mode) return
-        _uiState.value = _uiState.value.copy(mode = mode, isManuallyEdited = false, poolWarning = null)
+        val updated = _uiState.value.copy(mode = mode, isManuallyEdited = false, poolWarning = null)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
@@ -114,37 +163,49 @@ class PasswordGeneratorViewModel(application: Application) : AndroidViewModel(ap
             PasswordGeneratorEngine.MIN_PASSWORD_LENGTH,
             PasswordGeneratorEngine.MAX_PASSWORD_LENGTH
         )
-        _uiState.value = _uiState.value.copy(length = clamped)
+        val updated = _uiState.value.copy(length = clamped)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun toggleUppercase(enabled: Boolean) {
         if (!enabled && !hasOtherCharSets(uppercase = false)) return
-        _uiState.value = _uiState.value.copy(useUppercase = enabled)
+        val updated = _uiState.value.copy(useUppercase = enabled)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun toggleLowercase(enabled: Boolean) {
         if (!enabled && !hasOtherCharSets(lowercase = false)) return
-        _uiState.value = _uiState.value.copy(useLowercase = enabled)
+        val updated = _uiState.value.copy(useLowercase = enabled)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun toggleDigits(enabled: Boolean) {
         if (!enabled && !hasOtherCharSets(digits = false)) return
-        _uiState.value = _uiState.value.copy(useDigits = enabled)
+        val updated = _uiState.value.copy(useDigits = enabled)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun toggleSymbols(enabled: Boolean) {
         if (!enabled && !hasOtherCharSets(symbols = false)) return
-        _uiState.value = _uiState.value.copy(useSymbols = enabled)
+        val updated = _uiState.value.copy(useSymbols = enabled)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun updateExcludedChars(excluded: String) {
-        val cleaned = excluded.filterNot { it == '\n' || it == '\r' }
-        _uiState.value = _uiState.value.copy(excludedChars = cleaned)
+        val cleaned = excluded.filterNot { it == '\n' || it == '\r' }.take(64)
+        val updated = _uiState.value.copy(excludedChars = cleaned)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
@@ -162,13 +223,17 @@ class PasswordGeneratorViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun setPasswordSeparatorPreset(preset: SeparatorPreset) {
-        _uiState.value = _uiState.value.copy(passwordSeparatorPreset = preset)
+        val updated = _uiState.value.copy(passwordSeparatorPreset = preset)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun updatePasswordCustomSeparator(custom: String) {
         val single = extractSingleSeparatorChar(_uiState.value.passwordCustomSeparator, custom)
-        _uiState.value = _uiState.value.copy(passwordCustomSeparator = single)
+        val updated = _uiState.value.copy(passwordCustomSeparator = single)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
@@ -177,7 +242,9 @@ class PasswordGeneratorViewModel(application: Application) : AndroidViewModel(ap
             PasswordGeneratorEngine.MIN_GROUP_SIZE,
             PasswordGeneratorEngine.MAX_GROUP_SIZE
         )
-        _uiState.value = _uiState.value.copy(passwordGroupSize = clamped)
+        val updated = _uiState.value.copy(passwordGroupSize = clamped)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
@@ -186,28 +253,38 @@ class PasswordGeneratorViewModel(application: Application) : AndroidViewModel(ap
             PasswordGeneratorEngine.MIN_WORD_COUNT,
             PasswordGeneratorEngine.MAX_WORD_COUNT
         )
-        _uiState.value = _uiState.value.copy(wordCount = clamped)
+        val updated = _uiState.value.copy(wordCount = clamped)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun toggleCapitalizeWords(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(capitalizeWords = enabled)
+        val updated = _uiState.value.copy(capitalizeWords = enabled)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun toggleIncludeNumber(enabled: Boolean) {
-        _uiState.value = _uiState.value.copy(includeNumber = enabled)
+        val updated = _uiState.value.copy(includeNumber = enabled)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun setPassphraseSeparatorPreset(preset: SeparatorPreset) {
-        _uiState.value = _uiState.value.copy(passphraseSeparatorPreset = preset)
+        val updated = _uiState.value.copy(passphraseSeparatorPreset = preset)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 
     fun updatePassphraseCustomSeparator(custom: String) {
         val single = extractSingleSeparatorChar(_uiState.value.passphraseCustomSeparator, custom)
-        _uiState.value = _uiState.value.copy(passphraseCustomSeparator = single)
+        val updated = _uiState.value.copy(passphraseCustomSeparator = single)
+        _uiState.value = updated
+        persistGeneratorPreferences(updated)
         generatePassword()
     }
 

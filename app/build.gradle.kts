@@ -17,8 +17,8 @@ android {
         applicationId = "com.aipos.aipospm"
         minSdk = 24
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.8.0-beta.1"
+        versionCode = 23
+        versionName = "1.8.0-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -39,6 +39,7 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
     buildFeatures {
         compose = true
@@ -84,6 +85,8 @@ dependencies {
     implementation(libs.androidx.fragment) // Override transitive fragment 1.2.5 from biometric — fixes 16-bit requestCode crash
     implementation(libs.androidx.security.crypto)
     implementation(libs.gson)
+    implementation(libs.kotpass)
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     // Camera & ZXing (Offline QR Scanning)
     implementation(libs.androidx.camera.core)

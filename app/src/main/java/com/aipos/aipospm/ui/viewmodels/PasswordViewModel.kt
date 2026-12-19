@@ -17,10 +17,20 @@ import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.BackupManager
 import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.CryptoManager
+import com.aipos.aipospm.security.EmergencyPdfExporter
 import com.aipos.aipospm.security.EncryptedVaultException
+import com.aipos.aipospm.security.KdbxCredentialsRequiredException
+import com.aipos.aipospm.security.KdbxHeaderSafetyValidator
+import com.aipos.aipospm.security.KdbxVaultImporter
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.PasswordBreachChecker
+import com.aipos.aipospm.security.PdfApiKeyItem
+import com.aipos.aipospm.security.PdfEmergencySheetData
+import com.aipos.aipospm.security.PdfExportOptions
+import com.aipos.aipospm.security.PdfPasskeySummaryItem
+import com.aipos.aipospm.security.PdfPasswordItem
 import com.aipos.aipospm.security.SessionAuditCache
+import com.aipos.aipospm.security.VaultImportBundle
 import com.aipos.aipospm.security.VaultImportParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -64,6 +74,7 @@ data class AppSettingsBackup(
     val swipeToDeleteEnabled: Boolean? = null,
     val autofillSavePromptEnabled: Boolean? = null,
     val autofillSaveExceptions: List<String>? = null,
+    val trustedAutofillAppLinks: List<String>? = null,
     val themeMode: String? = null,
     val dynamicColorEnabled: Boolean? = null,
     val startupSplashEnabled: Boolean? = null
@@ -134,7 +145,13 @@ sealed class VaultImportResult {
     data class Success(
         val count: Int,
         val passkeyCount: Int = 0,
-        val skippedPasskeyCount: Int = 0
+        val skippedPasskeyCount: Int = 0,
+        val unsupportedPasskeyCount: Int = 0,
+        val isEncryptedSource: Boolean = false
+    ) : VaultImportResult()
+    data class NeedsKdbxCredentials(
+        val uri: Uri,
+        val fileName: String?
     ) : VaultImportResult()
     data class EncryptedExport(val message: String) : VaultImportResult()
     data class Empty(val message: String) : VaultImportResult()
@@ -677,6 +694,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             swipeToDeleteEnabled = vaultPrefs.isSwipeToDeleteEnabled(),
                             autofillSavePromptEnabled = vaultPrefs.isAutofillSavePromptEnabled(),
                             autofillSaveExceptions = vaultPrefs.getAutofillSaveExceptions().sorted(),
+                            trustedAutofillAppLinks = vaultPrefs.getTrustedAutofillAppLinks().sorted(),
                             themeMode = vaultPrefs.getThemeMode().name,
                             dynamicColorEnabled = vaultPrefs.isDynamicColorEnabled(),
                             startupSplashEnabled = vaultPrefs.isStartupSplashEnabled()
@@ -941,6 +959,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     settings.swipeToDeleteEnabled?.let { vaultPrefs.setSwipeToDeleteEnabled(it) }
                     settings.autofillSavePromptEnabled?.let { vaultPrefs.setAutofillSavePromptEnabled(it) }
                     settings.autofillSaveExceptions?.let { vaultPrefs.setAutofillSaveExceptions(it.toSet()) }
+                    settings.trustedAutofillAppLinks?.let { vaultPrefs.setTrustedAutofillAppLinks(it.toSet()) }
                     settings.themeMode?.let { modeName ->
                         runCatching { com.aipos.aipospm.data.AppThemeMode.valueOf(modeName) }.getOrNull()?.let {
                             vaultPrefs.setThemeMode(it)
@@ -998,8 +1017,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * Unified third-party vault importer supporting Bitwarden unencrypted JSON (.json)
-     * as well as Bitwarden, KeePass, and 1Password CSV (.csv) exports.
+     * Unified third-party vault importer supporting:
+     * - Direct encrypted KeePass `.kdbx` databases (#30)
+     * - AliasVault `.avux` archives, FIDO CXF `.json`, and `.csv` exports (#34)
+     * - Bitwarden unencrypted `.json` (credentials + passkeys)
+     * - Bitwarden, KeePass, and 1Password `.csv` exports
      */
     fun importVaultFile(
         uri: Uri,
@@ -1007,20 +1029,24 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
     ) {
         viewModelScope.launch {
             try {
+                var resolvedFileName: String? = null
                 val parseResult = withContext(Dispatchers.IO) {
                     val contentResolver = getApplication<Application>().contentResolver
-                    val fileName = resolveDisplayName(uri)
+                    resolvedFileName = resolveDisplayName(uri)
                     contentResolver.openInputStream(uri)?.use { stream ->
-                        VaultImportParser.parseBundle(stream, fileName)
+                        VaultImportParser.parseBundle(stream, resolvedFileName)
                     } ?: Result.failure(IllegalStateException("Could not open the selected file."))
                 }
 
                 val bundle = parseResult.getOrElse { throwable ->
                     when (throwable) {
+                        is KdbxCredentialsRequiredException -> {
+                            onResult(VaultImportResult.NeedsKdbxCredentials(uri, resolvedFileName))
+                        }
                         is EncryptedVaultException -> {
                             onResult(
                                 VaultImportResult.EncryptedExport(
-                                    throwable.message ?: "Encrypted Bitwarden JSON exports cannot be imported. Please export an unencrypted JSON."
+                                    throwable.message ?: "Encrypted exports cannot be imported without first exporting unencrypted."
                                 )
                             )
                         }
@@ -1035,152 +1061,341 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
 
-                if (bundle.isEmpty) {
-                    onResult(
-                        VaultImportResult.Empty(
-                            "No credentials or passkeys could be imported. Please verify that the file is a valid CSV or unencrypted Bitwarden JSON export."
-                        )
-                    )
+                persistImportedBundle(bundle, onResult)
+            } catch (e: Exception) {
+                onResult(VaultImportResult.Error(e.message ?: "Failed to import vault file"))
+            }
+        }
+    }
+
+    /**
+     * Decrypts and imports an encrypted KeePass `.kdbx` database off the main thread (#30).
+     * Password and key-file buffers are zeroed immediately after decryption.
+     */
+    fun importKdbxFile(
+        uri: Uri,
+        passwordChars: CharArray?,
+        keyFileUri: Uri?,
+        onResult: (VaultImportResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            var kdbxBytes: ByteArray? = null
+            var keyFileBytes: ByteArray? = null
+            try {
+                val contentResolver = getApplication<Application>().contentResolver
+                val readError = withContext(Dispatchers.IO) {
+                    try {
+                        kdbxBytes = contentResolver.openInputStream(uri)?.use { stream ->
+                            VaultImportParser.readBoundedBytes(stream, KdbxHeaderSafetyValidator.MAX_KDBX_FILE_BYTES)
+                        } ?: return@withContext "Could not open the selected .kdbx file."
+
+                        if (keyFileUri != null) {
+                            keyFileBytes = contentResolver.openInputStream(keyFileUri)?.use { stream ->
+                                VaultImportParser.readBoundedBytes(stream, 1024 * 1024) // 1 MiB key-file cap
+                            } ?: return@withContext "Could not read the selected KeePass key file."
+                        }
+                        null
+                    } catch (e: Exception) {
+                        e.message ?: "Failed to read KeePass database files."
+                    }
+                }
+
+                if (readError != null) {
+                    passwordChars?.fill('\u0000')
+                    keyFileBytes?.fill(0)
+                    onResult(VaultImportResult.Error(readError))
                     return@launch
                 }
 
-                val importEntries = bundle.entries
-                val importPasskeys = bundle.passkeys
+                val importResult = withContext(Dispatchers.Default) {
+                    KdbxVaultImporter.import(
+                        kdbxBytes = kdbxBytes!!,
+                        passwordChars = passwordChars,
+                        keyFileBytes = keyFileBytes
+                    )
+                }
 
-                data class EncryptedImportEntry(
-                    val title: String,
-                    val username: String,
-                    val encPw: String,
-                    val iv: String,
-                    val url: String,
-                    val encNotes: String,
-                    val notesIv: String,
-                    val categoryName: String?,
-                    val isFavorite: Boolean,
-                    val encTotp: String?,
-                    val totpIv: String?
+                val bundle = importResult.getOrElse { throwable ->
+                    onResult(VaultImportResult.Error(throwable.message ?: "Failed to decrypt KeePass database."))
+                    return@launch
+                }
+
+                persistImportedBundle(bundle, onResult)
+            } catch (e: Exception) {
+                passwordChars?.fill('\u0000')
+                keyFileBytes?.fill(0)
+                onResult(VaultImportResult.Error(e.message ?: "Failed to import KeePass database."))
+            } finally {
+                kdbxBytes?.fill(0)
+            }
+        }
+    }
+
+    private suspend fun persistImportedBundle(
+        bundle: VaultImportBundle,
+        onResult: (VaultImportResult) -> Unit
+    ) {
+        if (bundle.isEmpty) {
+            val emptyMsg = if (bundle.skippedPasskeys > 0) {
+                "No compatible credentials or ES256 passkeys were found (${bundle.skippedPasskeys} unsupported passkey(s) skipped)."
+            } else {
+                "No credentials or passkeys could be imported. Please verify that the file is a valid KeePass (.kdbx), AliasVault (.avux/.json/.csv), Bitwarden, or CSV export."
+            }
+            onResult(VaultImportResult.Empty(emptyMsg))
+            return
+        }
+
+        val importEntries = bundle.entries
+        val importPasskeys = bundle.passkeys
+
+        data class EncryptedImportEntry(
+            val title: String,
+            val username: String,
+            val encPw: String,
+            val iv: String,
+            val url: String,
+            val encNotes: String,
+            val notesIv: String,
+            val categoryName: String?,
+            val isFavorite: Boolean,
+            val encTotp: String?,
+            val totpIv: String?
+        )
+
+        val encryptedEntries = withContext(Dispatchers.Default) {
+            importEntries.map { entry ->
+                val (encPw, iv) = cryptoManager.encrypt(entry.password)
+                val totpPair = if (!entry.totpSecret.isNullOrBlank()) {
+                    cryptoManager.encrypt(entry.totpSecret)
+                } else null
+                val (encNotes, notesIv) = cryptoManager.encryptOptional(entry.notes)
+                EncryptedImportEntry(
+                    title = entry.title,
+                    username = entry.username,
+                    encPw = encPw,
+                    iv = iv,
+                    url = entry.url,
+                    encNotes = encNotes,
+                    notesIv = notesIv,
+                    categoryName = entry.categoryName,
+                    isFavorite = entry.isFavorite,
+                    encTotp = totpPair?.first,
+                    totpIv = totpPair?.second
                 )
+            }
+        }
 
-                // Offload Keystore encryption mapping off the main thread
-                val encryptedEntries = withContext(Dispatchers.Default) {
-                    importEntries.map { entry ->
-                        val (encPw, iv) = cryptoManager.encrypt(entry.password)
-                        val totpPair = if (!entry.totpSecret.isNullOrBlank()) {
-                            cryptoManager.encrypt(entry.totpSecret)
-                        } else null
-                        val (encNotes, notesIv) = cryptoManager.encryptOptional(entry.notes)
-                        EncryptedImportEntry(
+        val encryptedPasskeys = withContext(Dispatchers.Default) {
+            importPasskeys.map { pk ->
+                val (encKey, keyIv) = cryptoManager.encrypt(pk.pkcs8PrivateKeyBase64Url)
+                PasskeyEntry(
+                    credentialId = pk.credentialId,
+                    rpId = pk.rpId,
+                    rpName = pk.rpName,
+                    userHandle = pk.userHandle,
+                    userName = pk.userName,
+                    userDisplayName = pk.userDisplayName,
+                    encryptedPrivateKey = encKey,
+                    privateKeyIv = keyIv,
+                    publicKeyCose = pk.publicKeyCose,
+                    signCount = pk.signCount,
+                    createdAt = pk.createdAt,
+                    lastUsedAt = pk.createdAt
+                )
+            }
+        }
+
+        var insertedPasskeysCount = 0
+        var duplicatePasskeysCount = 0
+        db.withTransaction {
+            if (encryptedEntries.isNotEmpty()) {
+                val existingCategories = db.categoryDao().getCategoriesByTypeSync(CategoryType.PASSWORD.name)
+                val categoryCache = existingCategories.associateBy { it.name.lowercase() }.toMutableMap()
+
+                val passwordsToInsert = mutableListOf<PasswordEntry>()
+
+                for (entry in encryptedEntries) {
+                    var categoryId: Int? = null
+                    val catName = entry.categoryName?.trim()
+                    if (!catName.isNullOrEmpty()) {
+                        val cachedCat = categoryCache[catName.lowercase()]
+                        if (cachedCat != null) {
+                            categoryId = cachedCat.id
+                        } else {
+                            val newCatId = db.categoryDao().insertCategory(
+                                Category(name = catName, type = CategoryType.PASSWORD.name)
+                            ).toInt()
+                            val newCat = Category(id = newCatId, name = catName, type = CategoryType.PASSWORD.name)
+                            categoryCache[catName.lowercase()] = newCat
+                            categoryId = newCatId
+                        }
+                    }
+
+                    passwordsToInsert.add(
+                        PasswordEntry(
                             title = entry.title,
                             username = entry.username,
-                            encPw = encPw,
-                            iv = iv,
+                            encryptedPassword = entry.encPw,
+                            iv = entry.iv,
                             url = entry.url,
-                            encNotes = encNotes,
-                            notesIv = notesIv,
-                            categoryName = entry.categoryName,
+                            notes = "",
+                            categoryId = categoryId,
                             isFavorite = entry.isFavorite,
-                            encTotp = totpPair?.first,
-                            totpIv = totpPair?.second
+                            encryptedTotpSecret = entry.encTotp,
+                            totpIv = entry.totpIv,
+                            encryptedNotes = entry.encNotes,
+                            notesIv = entry.notesIv
                         )
-                    }
+                    )
                 }
 
-                val encryptedPasskeys = withContext(Dispatchers.Default) {
-                    importPasskeys.map { pk ->
-                        val (encKey, keyIv) = cryptoManager.encrypt(pk.pkcs8PrivateKeyBase64Url)
-                        PasskeyEntry(
-                            credentialId = pk.credentialId,
-                            rpId = pk.rpId,
-                            rpName = pk.rpName,
-                            userHandle = pk.userHandle,
-                            userName = pk.userName,
-                            userDisplayName = pk.userDisplayName,
-                            encryptedPrivateKey = encKey,
-                            privateKeyIv = keyIv,
-                            publicKeyCose = pk.publicKeyCose,
-                            signCount = pk.signCount,
-                            createdAt = pk.createdAt,
-                            lastUsedAt = pk.createdAt
-                        )
+                passwordDao.insertPasswords(passwordsToInsert)
+            }
+
+            if (encryptedPasskeys.isNotEmpty()) {
+                val passkeyDao = db.passkeyDao()
+                val existingIds = passkeyDao.getActivePasskeysList()
+                    .mapTo(HashSet()) { it.credentialId }
+                val newPasskeys = mutableListOf<PasskeyEntry>()
+                for (pk in encryptedPasskeys) {
+                    if (existingIds.add(pk.credentialId)) {
+                        newPasskeys.add(pk)
+                    } else {
+                        duplicatePasskeysCount++
                     }
                 }
+                if (newPasskeys.isNotEmpty()) {
+                    passkeyDao.insertPasskeys(newPasskeys)
+                    insertedPasskeysCount = newPasskeys.size
+                }
+            }
+        }
 
-                var insertedPasskeysCount = 0
-                var skippedPasskeysCount = 0
-                db.withTransaction {
-                    if (encryptedEntries.isNotEmpty()) {
-                        val existingCategories = db.categoryDao().getCategoriesByTypeSync(CategoryType.PASSWORD.name)
-                        val categoryCache = existingCategories.associateBy { it.name.lowercase() }.toMutableMap()
+        clearDecryptionCache()
+        onResult(
+            VaultImportResult.Success(
+                count = importEntries.size,
+                passkeyCount = insertedPasskeysCount,
+                skippedPasskeyCount = duplicatePasskeysCount,
+                unsupportedPasskeyCount = bundle.skippedPasskeys,
+                isEncryptedSource = bundle.isEncryptedSource
+            )
+        )
+    }
 
-                        val passwordsToInsert = mutableListOf<PasswordEntry>()
+    /**
+     * Generates an offline, print-ready A4 PDF emergency sheet via Android's built-in PdfDocument (#31)
+     * and writes it directly to the SAF destination URI opened in truncation (`"wt"`) mode.
+     */
+    fun exportEmergencyPdf(
+        uri: Uri,
+        options: PdfExportOptions,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        if (!options.hasAnyContentSelected) {
+            onError("Select at least one vault section to include in the PDF.")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val sheetData = withContext(Dispatchers.IO) {
+                    val categoriesById = db.categoryDao().getAllCategoriesSync().associateBy { it.id }
 
-                        for (entry in encryptedEntries) {
-                            var categoryId: Int? = null
-                            val catName = entry.categoryName?.trim()
-                            if (!catName.isNullOrEmpty()) {
-                                val cachedCat = categoryCache[catName.lowercase()]
-                                if (cachedCat != null) {
-                                    categoryId = cachedCat.id
-                                } else {
-                                    val newCatId = db.categoryDao().insertCategory(
-                                        Category(name = catName, type = CategoryType.PASSWORD.name)
-                                    ).toInt()
-                                    val newCat = Category(id = newCatId, name = catName, type = CategoryType.PASSWORD.name)
-                                    categoryCache[catName.lowercase()] = newCat
-                                    categoryId = newCatId
-                                }
-                            }
-
-                            passwordsToInsert.add(
-                                PasswordEntry(
-                                    title = entry.title,
-                                    username = entry.username,
-                                    encryptedPassword = entry.encPw,
-                                    iv = entry.iv,
-                                    url = entry.url,
-                                    notes = "",
-                                    categoryId = categoryId,
-                                    isFavorite = entry.isFavorite,
-                                    encryptedTotpSecret = entry.encTotp,
-                                    totpIv = entry.totpIv,
-                                    encryptedNotes = entry.encNotes,
-                                    notesIv = entry.notesIv
+                    val passwords = if (options.includePasswords) {
+                        passwordDao.getActivePasswordsList()
+                            .sortedWith(
+                                compareBy<PasswordEntry>(
+                                    { categoriesById[it.categoryId]?.name?.lowercase() ?: "\uFFFF" },
+                                    { it.title.lowercase() }
                                 )
                             )
-                        }
-
-                        passwordDao.insertPasswords(passwordsToInsert)
-                    }
-
-                    if (encryptedPasskeys.isNotEmpty()) {
-                        val passkeyDao = db.passkeyDao()
-                        val existingIds = passkeyDao.getActivePasskeysList()
-                            .mapTo(HashSet()) { it.credentialId }
-                        val newPasskeys = mutableListOf<PasskeyEntry>()
-                        for (pk in encryptedPasskeys) {
-                            if (existingIds.add(pk.credentialId)) {
-                                newPasskeys.add(pk)
-                            } else {
-                                skippedPasskeysCount++
+                            .map { entry ->
+                                val pw = runCatching { cryptoManager.decrypt(entry.encryptedPassword, entry.iv) }
+                                    .getOrDefault("*** Decryption failed ***")
+                                val notes = if (options.includeNotes) {
+                                    runCatching {
+                                        cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                                    }.getOrDefault("")
+                                } else ""
+                                val totp = if (options.includeTotpSecrets &&
+                                    !entry.encryptedTotpSecret.isNullOrBlank() &&
+                                    !entry.totpIv.isNullOrBlank()
+                                ) {
+                                    runCatching {
+                                        cryptoManager.decrypt(entry.encryptedTotpSecret, entry.totpIv)
+                                    }.getOrNull()
+                                } else null
+                                PdfPasswordItem(
+                                    title = entry.title,
+                                    categoryName = entry.categoryId?.let { categoriesById[it]?.name },
+                                    username = entry.username,
+                                    password = pw,
+                                    url = entry.url,
+                                    notes = notes,
+                                    totpSecret = totp
+                                )
                             }
-                        }
-                        if (newPasskeys.isNotEmpty()) {
-                            passkeyDao.insertPasskeys(newPasskeys)
-                            insertedPasskeysCount = newPasskeys.size
-                        }
-                    }
+                    } else emptyList()
+
+                    val apiKeys = if (options.includeApiKeys) {
+                        db.apiKeyDao().getActiveApiKeysList()
+                            .sortedWith(
+                                compareBy<ApiKeyEntry>(
+                                    { categoriesById[it.categoryId]?.name?.lowercase() ?: "\uFFFF" },
+                                    { it.serviceName.lowercase() }
+                                )
+                            )
+                            .map { entry ->
+                                val secretKey = runCatching { cryptoManager.decrypt(entry.encryptedApiKey, entry.iv) }
+                                    .getOrDefault("*** Decryption failed ***")
+                                val notes = if (options.includeNotes) {
+                                    runCatching {
+                                        cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                                    }.getOrDefault("")
+                                } else ""
+                                PdfApiKeyItem(
+                                    title = entry.serviceName,
+                                    service = "",
+                                    categoryName = entry.categoryId?.let { categoriesById[it]?.name },
+                                    apiKey = secretKey,
+                                    notes = notes
+                                )
+                            }
+                    } else emptyList()
+
+                    val passkeys = if (options.includePasskeySummary) {
+                        db.passkeyDao().getActivePasskeysList()
+                            .sortedBy { it.rpId.lowercase() }
+                            .map { pk ->
+                                PdfPasskeySummaryItem(
+                                    rpId = pk.rpId,
+                                    rpName = pk.rpName,
+                                    userName = pk.userName,
+                                    userDisplayName = pk.userDisplayName,
+                                    createdAt = pk.createdAt
+                                )
+                            }
+                    } else emptyList()
+
+                    PdfEmergencySheetData(
+                        generatedAtMillis = System.currentTimeMillis(),
+                        passwords = passwords,
+                        apiKeys = apiKeys,
+                        passkeys = passkeys
+                    )
                 }
 
-                clearDecryptionCache()
-                onResult(
-                    VaultImportResult.Success(
-                        count = importEntries.size,
-                        passkeyCount = insertedPasskeysCount,
-                        skippedPasskeyCount = skippedPasskeysCount
-                    )
-                )
+                withContext(Dispatchers.IO) {
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                        ?: throw IllegalStateException("Could not open destination file for PDF export.")
+                    out.use { stream ->
+                        EmergencyPdfExporter.exportToPdf(sheetData, options, stream)
+                    }
+                }
+                onSuccess()
             } catch (e: Exception) {
-                onResult(VaultImportResult.Error(e.message ?: "Failed to import vault file"))
+                onError(e.message ?: "Failed to generate printable PDF backup.")
             }
         }
     }
@@ -1193,6 +1408,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         importVaultFile(uri) { result ->
             when (result) {
                 is VaultImportResult.Success -> onSuccess(result.count)
+                is VaultImportResult.NeedsKdbxCredentials -> onError("Encrypted KeePass (.kdbx) files require password/key-file unlock.")
                 is VaultImportResult.EncryptedExport -> onError(result.message)
                 is VaultImportResult.Empty -> onError(result.message)
                 is VaultImportResult.Error -> onError(result.message)

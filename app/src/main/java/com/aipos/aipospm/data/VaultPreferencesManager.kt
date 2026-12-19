@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
 import com.aipos.aipospm.autofill.AutofillMatcher
+import com.aipos.aipospm.security.GeneratorMode
+import com.aipos.aipospm.security.GeneratorPreferences
+import com.aipos.aipospm.security.PasswordGeneratorEngine
+import com.aipos.aipospm.security.SeparatorPreset
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +48,9 @@ class VaultPreferencesManager(context: Context) {
     private val _autofillSaveExceptions = MutableStateFlow(readAutofillSaveExceptions())
     val autofillSaveExceptions: StateFlow<Set<String>> = _autofillSaveExceptions.asStateFlow()
 
+    private val _trustedAutofillAppLinks = MutableStateFlow(readTrustedAutofillAppLinks())
+    val trustedAutofillAppLinks: StateFlow<Set<String>> = _trustedAutofillAppLinks.asStateFlow()
+
     private val _themeMode = MutableStateFlow(readThemeMode())
     val themeMode: StateFlow<AppThemeMode> = _themeMode.asStateFlow()
 
@@ -67,10 +74,26 @@ class VaultPreferencesManager(context: Context) {
         private const val KEY_SWIPE_TO_DELETE_ENABLED = "swipe_to_delete_enabled"
         private const val KEY_AUTOFILL_SAVE_PROMPT_ENABLED = "autofill_save_prompt_enabled"
         private const val KEY_AUTOFILL_SAVE_EXCEPTIONS = "autofill_save_prompt_exceptions"
+        private const val KEY_TRUSTED_AUTOFILL_APP_LINKS = "trusted_autofill_app_links"
         private const val KEY_LAST_SEEN_VERSION_CODE = "last_seen_version_code"
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled"
         private const val KEY_STARTUP_SPLASH_ENABLED = "startup_splash_enabled"
+        private const val KEY_GEN_MODE = "gen_mode"
+        private const val KEY_GEN_LENGTH = "gen_length"
+        private const val KEY_GEN_UPPERCASE = "gen_uppercase"
+        private const val KEY_GEN_LOWERCASE = "gen_lowercase"
+        private const val KEY_GEN_DIGITS = "gen_digits"
+        private const val KEY_GEN_SYMBOLS = "gen_symbols"
+        private const val KEY_GEN_EXCLUDED_CHARS = "gen_excluded_chars"
+        private const val KEY_GEN_PWD_SEP_PRESET = "gen_pwd_sep_preset"
+        private const val KEY_GEN_PWD_CUSTOM_SEP = "gen_pwd_custom_sep"
+        private const val KEY_GEN_PWD_GROUP_SIZE = "gen_pwd_group_size"
+        private const val KEY_GEN_WORD_COUNT = "gen_word_count"
+        private const val KEY_GEN_CAPITALIZE_WORDS = "gen_capitalize_words"
+        private const val KEY_GEN_INCLUDE_NUMBER = "gen_include_number"
+        private const val KEY_GEN_PHRASE_SEP_PRESET = "gen_phrase_sep_preset"
+        private const val KEY_GEN_PHRASE_CUSTOM_SEP = "gen_phrase_custom_sep"
 
         const val DEFAULT_SWIPE_TO_DELETE_ENABLED = false
         const val DEFAULT_AUTOFILL_SAVE_PROMPT_ENABLED = true
@@ -99,8 +122,8 @@ class VaultPreferencesManager(context: Context) {
          */
         fun resolveAppVersionInfo(
             context: Context,
-            fallbackVersionCode: Int = 22,
-            fallbackVersionName: String = "1.8.0-beta.1"
+            fallbackVersionCode: Int = 23,
+            fallbackVersionName: String = "1.8.0-beta.2"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -162,6 +185,22 @@ class VaultPreferencesManager(context: Context) {
                 return false
             }
             return value.all { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '-' || ch == '_' }
+        }
+
+        fun buildTrustedAppLinkKey(entryId: Int, packageName: String): String? {
+            if (entryId <= 0) return null
+            val cleanPkg = packageName.trim().lowercase(Locale.ROOT)
+            if (!isValidDotSeparatedIdentifier(cleanPkg)) return null
+            return "$entryId|$cleanPkg"
+        }
+
+        fun parseTrustedAppLinkKey(linkKey: String): Pair<Int, String>? {
+            val sep = linkKey.indexOf('|')
+            if (sep <= 0 || sep >= linkKey.lastIndex) return null
+            val id = linkKey.substring(0, sep).toIntOrNull()?.takeIf { it > 0 } ?: return null
+            val pkg = linkKey.substring(sep + 1).trim().lowercase(Locale.ROOT)
+            if (!isValidDotSeparatedIdentifier(pkg)) return null
+            return id to pkg
         }
 
         /**
@@ -298,6 +337,41 @@ class VaultPreferencesManager(context: Context) {
         _autofillSaveExceptions.value = normalized
     }
 
+    private fun readTrustedAutofillAppLinks(): Set<String> {
+        return prefs.getStringSet(KEY_TRUSTED_AUTOFILL_APP_LINKS, emptySet())
+            ?.mapNotNull { raw ->
+                val parsed = parseTrustedAppLinkKey(raw ?: "") ?: return@mapNotNull null
+                "${parsed.first}|${parsed.second}"
+            }
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    fun getTrustedAutofillAppLinks(): Set<String> = readTrustedAutofillAppLinks()
+
+    fun addTrustedAutofillAppLink(entryId: Int, packageName: String): Boolean {
+        val key = buildTrustedAppLinkKey(entryId, packageName) ?: return false
+        val updated = readTrustedAutofillAppLinks() + key
+        prefs.edit().putStringSet(KEY_TRUSTED_AUTOFILL_APP_LINKS, updated.toSet()).apply()
+        _trustedAutofillAppLinks.value = updated
+        return true
+    }
+
+    fun removeTrustedAutofillAppLink(linkKey: String) {
+        val updated = readTrustedAutofillAppLinks() - linkKey
+        prefs.edit().putStringSet(KEY_TRUSTED_AUTOFILL_APP_LINKS, updated.toSet()).apply()
+        _trustedAutofillAppLinks.value = updated
+    }
+
+    fun setTrustedAutofillAppLinks(links: Set<String>) {
+        val normalized = links.mapNotNull { raw ->
+            val parsed = parseTrustedAppLinkKey(raw) ?: return@mapNotNull null
+            "${parsed.first}|${parsed.second}"
+        }.toSet()
+        prefs.edit().putStringSet(KEY_TRUSTED_AUTOFILL_APP_LINKS, normalized).apply()
+        _trustedAutofillAppLinks.value = normalized
+    }
+
     fun getLastSeenVersionCode(): Int {
         return prefs.getInt(KEY_LAST_SEEN_VERSION_CODE, -1)
     }
@@ -335,5 +409,88 @@ class VaultPreferencesManager(context: Context) {
     fun setStartupSplashEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_STARTUP_SPLASH_ENABLED, enabled).apply()
         _startupSplashEnabled.value = enabled
+    }
+
+    fun getGeneratorPreferences(): GeneratorPreferences {
+        val mode = runCatching {
+            GeneratorMode.valueOf(prefs.getString(KEY_GEN_MODE, GeneratorMode.PASSWORD.name) ?: GeneratorMode.PASSWORD.name)
+        }.getOrDefault(GeneratorMode.PASSWORD)
+        val length = prefs.getInt(KEY_GEN_LENGTH, PasswordGeneratorEngine.DEFAULT_PASSWORD_LENGTH)
+            .coerceIn(PasswordGeneratorEngine.MIN_PASSWORD_LENGTH, PasswordGeneratorEngine.MAX_PASSWORD_LENGTH)
+        var upper = prefs.getBoolean(KEY_GEN_UPPERCASE, true)
+        val lower = prefs.getBoolean(KEY_GEN_LOWERCASE, true)
+        val digits = prefs.getBoolean(KEY_GEN_DIGITS, true)
+        val symbols = prefs.getBoolean(KEY_GEN_SYMBOLS, true)
+        if (!upper && !lower && !digits && !symbols) {
+            upper = true
+        }
+        val excludedChars = (prefs.getString(KEY_GEN_EXCLUDED_CHARS, "") ?: "")
+            .filterNot { it == '\n' || it == '\r' }
+            .take(64)
+        val pwdSepPreset = runCatching {
+            SeparatorPreset.valueOf(prefs.getString(KEY_GEN_PWD_SEP_PRESET, SeparatorPreset.NONE.name) ?: SeparatorPreset.NONE.name)
+        }.getOrDefault(SeparatorPreset.NONE)
+        val pwdCustomSep = (prefs.getString(KEY_GEN_PWD_CUSTOM_SEP, "") ?: "")
+            .filterNot { it == '\n' || it == '\r' }
+            .take(1)
+        val pwdGroupSize = prefs.getInt(KEY_GEN_PWD_GROUP_SIZE, PasswordGeneratorEngine.DEFAULT_GROUP_SIZE)
+            .coerceIn(PasswordGeneratorEngine.MIN_GROUP_SIZE, PasswordGeneratorEngine.MAX_GROUP_SIZE)
+        val wordCount = prefs.getInt(KEY_GEN_WORD_COUNT, PasswordGeneratorEngine.DEFAULT_WORD_COUNT)
+            .coerceIn(PasswordGeneratorEngine.MIN_WORD_COUNT, PasswordGeneratorEngine.MAX_WORD_COUNT)
+        val capitalizeWords = prefs.getBoolean(KEY_GEN_CAPITALIZE_WORDS, true)
+        val includeNumber = prefs.getBoolean(KEY_GEN_INCLUDE_NUMBER, false)
+        val phraseSepPreset = runCatching {
+            SeparatorPreset.valueOf(prefs.getString(KEY_GEN_PHRASE_SEP_PRESET, SeparatorPreset.DASH.name) ?: SeparatorPreset.DASH.name)
+        }.getOrDefault(SeparatorPreset.DASH)
+        val phraseCustomSep = (prefs.getString(KEY_GEN_PHRASE_CUSTOM_SEP, "") ?: "")
+            .filterNot { it == '\n' || it == '\r' }
+            .take(1)
+
+        return GeneratorPreferences(
+            mode = mode,
+            length = length,
+            useUppercase = upper,
+            useLowercase = lower,
+            useDigits = digits,
+            useSymbols = symbols,
+            excludedChars = excludedChars,
+            passwordSeparatorPreset = pwdSepPreset,
+            passwordCustomSeparator = pwdCustomSep,
+            passwordGroupSize = pwdGroupSize,
+            wordCount = wordCount,
+            capitalizeWords = capitalizeWords,
+            includeNumber = includeNumber,
+            passphraseSeparatorPreset = phraseSepPreset,
+            passphraseCustomSeparator = phraseCustomSep
+        )
+    }
+
+    fun saveGeneratorPreferences(config: GeneratorPreferences) {
+        prefs.edit()
+            .putString(KEY_GEN_MODE, config.mode.name)
+            .putInt(
+                KEY_GEN_LENGTH,
+                config.length.coerceIn(PasswordGeneratorEngine.MIN_PASSWORD_LENGTH, PasswordGeneratorEngine.MAX_PASSWORD_LENGTH)
+            )
+            .putBoolean(KEY_GEN_UPPERCASE, config.useUppercase)
+            .putBoolean(KEY_GEN_LOWERCASE, config.useLowercase)
+            .putBoolean(KEY_GEN_DIGITS, config.useDigits)
+            .putBoolean(KEY_GEN_SYMBOLS, config.useSymbols)
+            .putString(KEY_GEN_EXCLUDED_CHARS, config.excludedChars.filterNot { it == '\n' || it == '\r' }.take(64))
+            .putString(KEY_GEN_PWD_SEP_PRESET, config.passwordSeparatorPreset.name)
+            .putString(KEY_GEN_PWD_CUSTOM_SEP, config.passwordCustomSeparator.filterNot { it == '\n' || it == '\r' }.take(1))
+            .putInt(
+                KEY_GEN_PWD_GROUP_SIZE,
+                config.passwordGroupSize.coerceIn(PasswordGeneratorEngine.MIN_GROUP_SIZE, PasswordGeneratorEngine.MAX_GROUP_SIZE)
+            )
+            .putInt(
+                KEY_GEN_WORD_COUNT,
+                config.wordCount.coerceIn(PasswordGeneratorEngine.MIN_WORD_COUNT, PasswordGeneratorEngine.MAX_WORD_COUNT)
+            )
+            .putBoolean(KEY_GEN_CAPITALIZE_WORDS, config.capitalizeWords)
+            .putBoolean(KEY_GEN_INCLUDE_NUMBER, config.includeNumber)
+            .putString(KEY_GEN_PHRASE_SEP_PRESET, config.passphraseSeparatorPreset.name)
+            .putString(KEY_GEN_PHRASE_CUSTOM_SEP, config.passphraseCustomSeparator.filterNot { it == '\n' || it == '\r' }.take(1))
+            .apply()
     }
 }

@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -58,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +84,7 @@ import com.aipos.aipospm.MainActivity
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
 import com.aipos.aipospm.ui.components.rememberReducedMotion
 import com.aipos.aipospm.ui.viewmodels.AuthViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun AuthScreen(
@@ -91,6 +95,7 @@ fun AuthScreen(
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
 
@@ -143,14 +148,52 @@ fun AuthScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        AdaptiveCenteredBox(
+        Box(
             modifier = Modifier
+                .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding(),
-            maxWidth = 480.dp,
-            contentAlignment = Alignment.Center
+                .imePadding()
         ) {
+            if (!uiState.isScreenSecurityEnabled) {
+                AssistChip(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        authViewModel.enableScreenSecurityFromLockScreen()
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Screen Privacy enabled")
+                        }
+                    },
+                    label = {
+                        Text(
+                            text = "Screen Privacy Off • Enable",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = "Enable Screen Privacy",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    colors = AssistChipDefaults.assistChipColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 16.dp)
+                )
+            }
+
+            AdaptiveCenteredBox(
+                modifier = Modifier.fillMaxSize(),
+                maxWidth = 480.dp,
+                contentAlignment = Alignment.Center
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -381,6 +424,7 @@ fun AuthScreen(
                     color = MaterialTheme.colorScheme.outline,
                     textAlign = TextAlign.Center
                 )
+            }
             }
         }
         }

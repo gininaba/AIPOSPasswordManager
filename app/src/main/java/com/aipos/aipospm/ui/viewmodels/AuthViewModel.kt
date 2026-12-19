@@ -177,6 +177,27 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Verifies an enrolled Local Key File for sensitive in-app actions (e.g., Printable PDF export #31)
+     * without mutating global AuthUiState.error.
+     */
+    fun verifyKeyFileForAction(
+        uri: Uri,
+        onResult: (success: Boolean, errorMessage: String?) -> Unit
+    ) {
+        val lockoutSec = masterPasswordManager.getRemainingLockoutSeconds()
+        if (lockoutSec > 0L) {
+            onResult(false, "Too many attempts. Try again in ${lockoutSec}s.")
+            return
+        }
+        viewModelScope.launch {
+            when (val res = masterPasswordManager.verifyKeyFileUri(getApplication<Application>().contentResolver, uri)) {
+                is MasterPasswordManager.KeyFileVerifyResult.Success -> onResult(true, null)
+                is MasterPasswordManager.KeyFileVerifyResult.Error -> onResult(false, res.message)
+            }
+        }
+    }
+
     fun onBiometricSuccess() {
         _uiState.value = _uiState.value.copy(isAuthenticated = true, error = null)
     }
@@ -408,6 +429,16 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     fun setScreenSecurity(enabled: Boolean) {
         masterPasswordManager.setScreenSecurityEnabled(enabled)
         _uiState.value = _uiState.value.copy(isScreenSecurityEnabled = enabled)
+    }
+
+    /**
+     * One-way hardening shortcut available on the unauthenticated Lock Screen (#37):
+     * allows immediately turning Screen Privacy ON if it was previously disabled in Settings,
+     * while never allowing an unauthenticated caller to weaken or disable FLAG_SECURE.
+     */
+    fun enableScreenSecurityFromLockScreen() {
+        masterPasswordManager.setScreenSecurityEnabled(true)
+        _uiState.value = _uiState.value.copy(isScreenSecurityEnabled = true)
     }
 
     fun setProtectLockScreen(enabled: Boolean) {

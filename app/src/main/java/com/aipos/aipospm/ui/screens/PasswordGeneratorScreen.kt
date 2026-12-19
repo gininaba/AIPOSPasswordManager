@@ -248,6 +248,7 @@ fun PasswordGeneratorScreen(
 
                         // Directly editable generated password / passphrase field (#27 follow-up)
                         val fontSizeSp = when {
+                            uiState.generatedPassword.length > 120 -> 13.sp
                             uiState.generatedPassword.length > 56 -> 14.sp
                             uiState.generatedPassword.length > 32 -> 16.sp
                             else -> 18.sp

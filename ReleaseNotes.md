@@ -1,5 +1,35 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.8.0-beta.2 (Beta Pre-Release — Direct KeePass .kdbx & AliasVault Import, Printable PDF Emergency Sheet, Native App Autofill Phishing Guard & UI Polish)
+
+> **Beta Testing Note:** Second beta for **v1.8.0**, resolving community issues **#28** (follow-up), **#30**, **#31**, **#34**, **#36**, and **#37**, plus the **Native App Autofill Phishing Guard**—while maintaining **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Direct Encrypted KeePass `.kdbx` Import (#30):**
+  - Import encrypted KeePass **KDBX 3.1 / 4.0 / 4.1** vaults directly from **Settings → Backup & Restore → Import Vault** with **Master Password** and/or optional **Key File** (`.keyx` XML v2.0, `.key` XML v1.0, 64-char hex, 32-byte raw, or arbitrary file fallback)—eliminating any plaintext `.csv` file on flash storage.
+  - Powered by pure-Kotlin **`app.keemobile:kotpass:0.13.0`** (MIT license, zero native JNI binaries, zero network/storage permissions).
+  - Imports entries, folders/categories, URLs, encrypted notes, and TOTP secrets (`otp` attribute), while automatically skipping Recycle Bin entries and historical entry revisions.
+  - **Hardened Upfront Parsing:** `KdbxHeaderSafetyValidator` inspects outer KDBX TLV headers before allocation (capping file size ≤ 64 MiB, KDF dictionary ≤ 1 MiB, Argon2 memory ≤ 256 MiB, iterations ≤ 64, parallelism ≤ 16, AES-KDF rounds ≤ 10M), parses `.keyx`/`.key` files with an XXE-free pure-Kotlin parser (verifying XML v2.0 4-byte SHA-256 `Hash` headers), zeroes password/key-file buffers in `finally`, and suppresses the plaintext cleanup prompt for encrypted `.kdbx` sources.
+- **AliasVault Credentials & Passkeys Import (#34):**
+  - Added 100% offline import for **AliasVault** `.avux` archives (`manifest.json` v1.0.0 with 32 MiB zip-bomb protection, hierarchical folders, TOTP secrets, custom fields preserved in Notes, and **WebAuthn/FIDO2 EC P-256 passkeys** converted cleanly to PKCS#8 DER + COSE EC2 with strict scalar bounds validation and deduplication), **FIDO CXF `.json`** passkey exports, and **AliasVault `.csv`** files—with clear instructions if an encrypted `.avex` archive is selected.
+- **Printable PDF Emergency Backup Sheet (#31):**
+  - Export a clean, paginated A4 emergency recovery PDF from **Settings → Backup & Restore → Export Printable PDF** using Android's built-in **`android.graphics.pdf.PdfDocument`** and existing vector ZXing QR renderer (**zero new dependencies**).
+  - Gated behind **Master Password**, **Biometrics**, or **Local Key File** verification with an explicit plaintext security warning, per-section checkboxes (Passwords, API Keys, Passkey Metadata-only inventory, Notes, 2FA Secrets, and scannable 2FA QR Codes), full multi-page note pagination, `"wt"` SAF file writing, and a post-export reminder to print offline and permanently delete the PDF.
+- **Native App Autofill Phishing Guard & Trusted Apps:**
+  - Distinguishes **Verified Matches** (`webDomain` in trusted browsers, exact `androidapp://<package>`, or explicitly trusted app links) from **Unverified Heuristic App Matches** in `AutofillMatcher`.
+  - Only Verified Matches appear as automatic 1-tap inline credential chips or reuse `AutofillSessionCache`. When filling an unverified native app, AIPOS prompts **Verify Native App** (**Trust & Link App** / **Fill Once** / **Cancel**) across both picker and direct-fill flows.
+  - Manage linked apps anytime under **Settings → Security → Trusted Autofill Apps** (backed up inside encrypted v8 `AppSettingsBackup`).
+- **Generator Direct Navigation, 26-Word Passphrases & Persisted Preferences (#36):**
+  - Tapping **Generate Password** in Add/Edit Password now opens the full **Password & Passphrase Generator** directly (removing the redundant Tune button).
+  - Raised Passphrase word count maximum from `12` → **`26` words** and manual edit input limit from `256` → **`512` characters**.
+  - Non-secret generator settings (mode, length, word count, character toggles, exclusions, separator, grouping) now persist across app restarts (passwords and history are never saved).
+- **Notes Action Alignment & Edge-to-Edge Full-Screen Polish (#28):**
+  - Reordered Notes card header icons in Password & API Key Detail views to **`[Edit]` `[Expand]` `[Copy]`** so **Copy** aligns cleanly at the far right with other detail fields.
+  - Made `FullScreenNotesDialog` truly edge-to-edge with theme-matched transparent status/navigation bars and smooth bottom-bar IME inset handling.
+- **One-Way Lock Screen Privacy Shield (#37):**
+  - When general **Screen Privacy** is currently OFF, the Lock Screen (`AuthScreen`) displays a compact top-right **"Screen Privacy Off • Enable"** chip for 1-tap re-hardening—strictly one-way (`OFF → ON` only) so an unauthenticated person holding a locked phone can never downgrade `FLAG_SECURE`.
+
+---
+
 ## What's New in v1.8.0-beta.1 (Beta Pre-Release — Passphrase Generator, Full-Screen Encrypted Notes, Lock Screen Privacy & SPA Autofill Fix)
 
 > **Beta Testing Note:** First beta for **v1.8.0**, resolving community issues **#27**, **#28**, and **#29**, plus the **Buy Me a Coffee** SPA hidden-password Autofill fix—with **zero new dependencies** and **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**2.93 MB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.

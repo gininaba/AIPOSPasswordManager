@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.foundation.background
@@ -673,15 +672,20 @@ fun AddEditPasswordScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.Start
             ) {
                 TextButton(
                     onClick = {
-                        val newPassword = generatorViewModel?.generatePassword()
-                            ?: PasswordGeneratorViewModel.generateRandomPassword()
-                        password = newPassword
-                        passwordVisible = true
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        if (onNavigateToGenerator != null) {
+                            generatorViewModel?.generatePassword()
+                            onNavigateToGenerator()
+                        } else {
+                            val newPassword = generatorViewModel?.generatePassword()
+                                ?: PasswordGeneratorViewModel.generateRandomPassword()
+                            password = newPassword
+                            passwordVisible = true
+                        }
                     },
                     modifier = Modifier.padding(start = 4.dp)
                 ) {
@@ -692,20 +696,6 @@ fun AddEditPasswordScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Generate Password")
-                }
-
-                if (onNavigateToGenerator != null) {
-                    IconButton(
-                        onClick = onNavigateToGenerator,
-                        modifier = Modifier.padding(end = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Tune,
-                            contentDescription = "Customize generator options",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
 

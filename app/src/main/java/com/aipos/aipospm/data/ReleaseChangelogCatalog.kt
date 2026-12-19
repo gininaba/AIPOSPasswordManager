@@ -40,6 +40,38 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.8.0-beta.2",
+            minVersionCode = 23,
+            headline = "v1.8.0-beta.2 — Direct KeePass .kdbx Import, AliasVault Import, Printable PDF Backup, App Trust Guard & UI Polish",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Direct Encrypted KeePass (.kdbx) Import (#30)",
+                    description = "Import KDBX 3.1 and 4.x vaults offline using your KeePass password and/or key file—eliminating intermediate plaintext CSV files on flash storage, with Recycle Bin skipping and strict upfront KDF memory/iteration DoS caps.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "AliasVault Credentials & Passkeys Import (#34)",
+                    description = "Import AliasVault .avux archives (including folders, TOTP codes, and EC P-256 passkeys), FIDO CXF JSON, and AliasVault CSV exports 100% offline with zero extra permissions.",
+                    icon = ReleaseHighlightIcon.PASSKEY
+                ),
+                ReleaseHighlight(
+                    title = "Printable PDF Emergency Backup Sheet (#31)",
+                    description = "Generate a crisp, paginated A4 emergency paper backup (with optional scannable 2FA QR codes) using Android's built-in PdfDocument—gated by identity re-verification and explicit plaintext safety reminders.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Native App Autofill Phishing Guard",
+                    description = "Only verified browser domains, androidapp:// URLs, and explicitly linked native apps receive automatic 1-tap inline chips; unlinked native apps require reviewing the exact package name (Trust & Link or Fill Once) and can be managed in Settings.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                ),
+                ReleaseHighlight(
+                    title = "Generator, Notes & Lock Screen Polish (#28, #36, #37)",
+                    description = "\"Generate Password\" opens the full generator directly, passphrases scale up to 26 words with persisted non-secret settings, Notes aligns Copy on the far right with themed edge-to-edge full-screen system bars, and the Lock Screen adds a one-way \"Screen Privacy Off • Enable\" shield.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.8.0-beta.1",
             minVersionCode = 22,
             headline = "v1.8.0-beta.1 — Passphrase Generator, Full-Screen Encrypted Notes, Lock Screen Privacy & SPA Autofill Fix",

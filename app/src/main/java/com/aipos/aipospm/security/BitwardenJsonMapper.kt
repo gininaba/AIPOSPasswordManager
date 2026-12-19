@@ -33,12 +33,14 @@ data class PlaintextImportPasskey(
 )
 
 /**
- * Unified result bundle produced by [BitwardenJsonMapper] and [VaultImportParser]
- * containing both login/note entries and FIDO2 passkeys.
+ * Unified result bundle produced by [BitwardenJsonMapper], [AliasVaultImporter], [KdbxVaultImporter],
+ * and [VaultImportParser] containing login/note entries and FIDO2 passkeys.
  */
 data class VaultImportBundle(
     val entries: List<PlaintextImportEntry>,
-    val passkeys: List<PlaintextImportPasskey> = emptyList()
+    val passkeys: List<PlaintextImportPasskey> = emptyList(),
+    val skippedPasskeys: Int = 0,
+    val isEncryptedSource: Boolean = false
 ) {
     val isEmpty: Boolean
         get() = entries.isEmpty() && passkeys.isEmpty()

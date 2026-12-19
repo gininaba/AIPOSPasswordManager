@@ -147,6 +147,8 @@ fun SettingsScreen(
     val swipeToDeleteEnabled by vaultPrefs.swipeToDeleteEnabled.collectAsStateWithLifecycle()
     val autofillSavePromptEnabled by vaultPrefs.autofillSavePromptEnabled.collectAsStateWithLifecycle()
     val autofillSaveExceptions by vaultPrefs.autofillSaveExceptions.collectAsStateWithLifecycle()
+    val trustedAutofillAppLinks by vaultPrefs.trustedAutofillAppLinks.collectAsStateWithLifecycle()
+    val allPasswordsForTrustLabels by passwordViewModel.passwords.collectAsStateWithLifecycle()
     val themeMode by vaultPrefs.themeMode.collectAsStateWithLifecycle()
     val dynamicColorEnabled by vaultPrefs.dynamicColorEnabled.collectAsStateWithLifecycle()
     val startupSplashEnabled by vaultPrefs.startupSplashEnabled.collectAsStateWithLifecycle()
@@ -226,6 +228,19 @@ fun SettingsScreen(
     var pendingIncludeSettings by remember { mutableStateOf(true) }
     var isBackupInProgress by remember { mutableStateOf(false) }
     var showSaveExceptionsDialog by remember { mutableStateOf(false) }
+    var showTrustedAppsDialog by remember { mutableStateOf(false) }
+
+    // Printable PDF Emergency Backup states (#31)
+    var showPdfExportDialog by remember { mutableStateOf(false) }
+    var pendingPdfOptions by remember { mutableStateOf<com.aipos.aipospm.security.PdfExportOptions?>(null) }
+    var isPdfExportInProgress by remember { mutableStateOf(false) }
+    var showPdfPostExportDialog by remember { mutableStateOf(false) }
+
+    // Direct KeePass .kdbx import states (#30)
+    var pendingKdbxUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingKdbxFileName by remember { mutableStateOf<String?>(null) }
+    var isKdbxImporting by remember { mutableStateOf(false) }
+    var kdbxImportError by remember { mutableStateOf<String?>(null) }
 
     var backupPasswordToEnter by remember { mutableStateOf("") }
     var backupPasswordToEnterVisible by remember { mutableStateOf(false) }
@@ -248,6 +263,66 @@ fun SettingsScreen(
 
     var showKeyFileDialog by remember { mutableStateOf(false) }
 
+    fun handleVaultImportSuccess(uri: Uri, result: VaultImportResult.Success) {
+        val credLabel = if (result.count == 1) "credential" else "credentials"
+        val pkLabel = if (result.passkeyCount == 1) "passkey" else "passkeys"
+        val baseSummary = when {
+            result.count > 0 && result.passkeyCount > 0 ->
+                "Successfully imported ${result.count} $credLabel and ${result.passkeyCount} $pkLabel"
+            result.passkeyCount > 0 ->
+                "Successfully imported ${result.passkeyCount} $pkLabel"
+            result.count == 0 && result.skippedPasskeyCount > 0 -> {
+                val skipLabel = if (result.skippedPasskeyCount == 1) "passkey is" else "passkeys are"
+                "All ${result.skippedPasskeyCount} $skipLabel already in your vault"
+            }
+            else ->
+                "Successfully imported ${result.count} $credLabel"
+        }
+        val summary = if (result.unsupportedPasskeyCount > 0) {
+            "$baseSummary (${result.unsupportedPasskeyCount} non-ES256 passkey skipped)"
+        } else {
+            baseSummary
+        }
+        scope.launch {
+            snackbarHostState.showSnackbar(summary)
+        }
+        // Only prompt to delete unencrypted plaintext files (never nag for encrypted .kdbx vaults)
+        if (!result.isEncryptedSource) {
+            scope.launch {
+                val (fileName, canDelete) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    inspectImportedDocumentForDeletion(context, uri)
+                }
+                pendingCleanupImportUri = uri
+                pendingCleanupImportName = fileName
+                pendingCleanupSupportsDelete = canDelete
+            }
+        }
+    }
+
+    val pdfExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val options = pendingPdfOptions
+        pendingPdfOptions = null
+        if (uri != null && options != null && authState.isAuthenticated) {
+            isPdfExportInProgress = true
+            passwordViewModel.exportEmergencyPdf(
+                uri = uri,
+                options = options,
+                onSuccess = {
+                    isPdfExportInProgress = false
+                    showPdfPostExportDialog = true
+                },
+                onError = { err ->
+                    isPdfExportInProgress = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("PDF export failed: $err")
+                    }
+                }
+            )
+        }
+    }
+
     val vaultImportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -263,33 +338,11 @@ fun SettingsScreen(
             passwordViewModel.importVaultFile(uri = uri) { result ->
                 isVaultImportInProgress = false
                 when (result) {
-                    is VaultImportResult.Success -> {
-                        val credLabel = if (result.count == 1) "credential" else "credentials"
-                        val pkLabel = if (result.passkeyCount == 1) "passkey" else "passkeys"
-                        val summary = when {
-                            result.count > 0 && result.passkeyCount > 0 ->
-                                "Successfully imported ${result.count} $credLabel and ${result.passkeyCount} $pkLabel"
-                            result.passkeyCount > 0 ->
-                                "Successfully imported ${result.passkeyCount} $pkLabel"
-                            result.count == 0 && result.skippedPasskeyCount > 0 -> {
-                                val skipLabel = if (result.skippedPasskeyCount == 1) "passkey is" else "passkeys are"
-                                "All ${result.skippedPasskeyCount} $skipLabel already in your vault"
-                            }
-                            else ->
-                                "Successfully imported ${result.count} $credLabel"
-                        }
-                        scope.launch {
-                            snackbarHostState.showSnackbar(summary)
-                        }
-                        // Post-import plaintext cleanup prompt (#5) — query document flags off main thread
-                        scope.launch {
-                            val (fileName, canDelete) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                inspectImportedDocumentForDeletion(context, uri)
-                            }
-                            pendingCleanupImportUri = uri
-                            pendingCleanupImportName = fileName
-                            pendingCleanupSupportsDelete = canDelete
-                        }
+                    is VaultImportResult.Success -> handleVaultImportSuccess(uri, result)
+                    is VaultImportResult.NeedsKdbxCredentials -> {
+                        pendingKdbxUri = result.uri
+                        pendingKdbxFileName = result.fileName
+                        kdbxImportError = null
                     }
                     is VaultImportResult.EncryptedExport -> {
                         vaultImportAlertTitle = "Encrypted Export Detected"
@@ -383,6 +436,92 @@ fun SettingsScreen(
             onAddException = { raw -> vaultPrefs.addAutofillSaveException(raw) },
             onRemoveException = { origin -> vaultPrefs.removeAutofillSaveException(origin) },
             onDismiss = { showSaveExceptionsDialog = false }
+        )
+    }
+
+    if (showTrustedAppsDialog) {
+        val entryTitlesById = remember(allPasswordsForTrustLabels) {
+            allPasswordsForTrustLabels.associate { it.id to it.title }
+        }
+        TrustedAutofillAppsDialog(
+            trustedLinks = trustedAutofillAppLinks,
+            entryTitlesById = entryTitlesById,
+            onRemoveLink = { linkKey -> vaultPrefs.removeTrustedAutofillAppLink(linkKey) },
+            onDismiss = { showTrustedAppsDialog = false }
+        )
+    }
+
+    val activeKdbxUri = pendingKdbxUri
+    if (activeKdbxUri != null) {
+        KdbxImportDialog(
+            fileName = pendingKdbxFileName,
+            isImporting = isKdbxImporting,
+            errorMessage = kdbxImportError,
+            onClearError = { kdbxImportError = null },
+            onDismiss = {
+                pendingKdbxUri = null
+                pendingKdbxFileName = null
+                kdbxImportError = null
+            },
+            onUnlockAndImport = { passwordChars, keyFileUri ->
+                isKdbxImporting = true
+                kdbxImportError = null
+                passwordViewModel.importKdbxFile(
+                    uri = activeKdbxUri,
+                    passwordChars = passwordChars,
+                    keyFileUri = keyFileUri
+                ) { result ->
+                    isKdbxImporting = false
+                    when (result) {
+                        is VaultImportResult.Success -> {
+                            pendingKdbxUri = null
+                            pendingKdbxFileName = null
+                            kdbxImportError = null
+                            handleVaultImportSuccess(activeKdbxUri, result)
+                        }
+                        is VaultImportResult.Empty -> {
+                            pendingKdbxUri = null
+                            pendingKdbxFileName = null
+                            vaultImportAlertTitle = "No Credentials Imported"
+                            vaultImportAlertMessage = result.message
+                        }
+                        is VaultImportResult.Error -> {
+                            kdbxImportError = result.message
+                        }
+                        is VaultImportResult.EncryptedExport -> {
+                            kdbxImportError = result.message
+                        }
+                        is VaultImportResult.NeedsKdbxCredentials -> {
+                            kdbxImportError = "Please enter the KeePass master password or attach a key file."
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    if (showPdfExportDialog) {
+        EmergencyPdfExportDialog(
+            authViewModel = authViewModel,
+            canUseBiometric = canUseBiometric,
+            isBiometricEnabled = isBiometricEnabled,
+            isKeyFileEnabled = authState.isKeyFileEnabled,
+            isExporting = isPdfExportInProgress,
+            onDismiss = { showPdfExportDialog = false },
+            onConfirmedForPdfExport = { options ->
+                pendingPdfOptions = options
+                showPdfExportDialog = false
+                val dateSuffix = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                    .format(java.util.Date())
+                MainActivity.setExpectingExternalActivity(true)
+                pdfExportLauncher.launch("aipos_emergency_backup_$dateSuffix.pdf")
+            }
+        )
+    }
+
+    if (showPdfPostExportDialog) {
+        EmergencyPdfPostExportDialog(
+            onDismiss = { showPdfPostExportDialog = false }
         )
     }
 
@@ -772,6 +911,29 @@ fun SettingsScreen(
                     SettingsGroupDivider()
 
                     SettingsNavigationRow(
+                        title = "Trusted Autofill Apps",
+                        subtitle = if (trustedAutofillAppLinks.isEmpty()) {
+                            "Review and revoke linked native Android apps (Phishing Guard)"
+                        } else {
+                            val count = trustedAutofillAppLinks.size
+                            "$count linked native ${if (count == 1) "app" else "apps"} — tap to manage"
+                        },
+                        badgeText = if (trustedAutofillAppLinks.isNotEmpty()) "${trustedAutofillAppLinks.size}" else null,
+                        badgeContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        badgeContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = { showTrustedAppsDialog = true },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
                         title = "Passkey Provider",
                         subtitle = when {
                             !supportsPasskeys -> "Upgrade to Android 14+ to enable system-wide offline Passwords & Passkeys"
@@ -1046,7 +1208,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Import credentials and passkeys from Bitwarden (unencrypted JSON or CSV), KeePass, or 1Password CSV exports—processed 100% offline.",
+                            text = "Import encrypted KeePass (.kdbx) databases directly, AliasVault (.avux / JSON / CSV) credentials & passkeys, Bitwarden (JSON / CSV), or 1Password CSV—processed 100% offline.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1055,25 +1217,39 @@ fun SettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 MainActivity.setExpectingExternalActivity(true)
-                                vaultImportLauncher.launch(
-                                    arrayOf(
-                                        "text/csv",
-                                        "text/comma-separated-values",
-                                        "application/csv",
-                                        "application/json",
-                                        "text/plain",
-                                        "*/*"
-                                    )
-                                )
+                                vaultImportLauncher.launch(arrayOf("*/*"))
                             },
                             interactionSource = vaultImportBtnInteractionSource,
                             modifier = Modifier.fillMaxWidth().pressScale(vaultImportBtnInteractionSource),
                             shape = RoundedCornerShape(12.dp),
-                            enabled = !isVaultImportInProgress && !isBackupInProgress
+                            enabled = !isVaultImportInProgress && !isBackupInProgress && !isKdbxImporting
                         ) {
-                            Text(if (isVaultImportInProgress) "Importing..." else "Import CSV or JSON Vault")
+                            Text(if (isVaultImportInProgress || isKdbxImporting) "Importing..." else "Import Vault (.kdbx, .avux, JSON, CSV)")
                         }
                     }
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Printable PDF Emergency Sheet",
+                        subtitle = if (isPdfExportInProgress) {
+                            "Generating offline A4 PDF backup..."
+                        } else {
+                            "Export a print-ready paper backup with optional 2FA QR codes (unencrypted)"
+                        },
+                        onClick = {
+                            if (!isPdfExportInProgress && !isBackupInProgress) {
+                                showPdfExportDialog = true
+                            }
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
                 }
 
                 val versionInfo = remember(context) {

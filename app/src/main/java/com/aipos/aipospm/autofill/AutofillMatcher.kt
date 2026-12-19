@@ -5,6 +5,17 @@ import com.aipos.aipospm.data.PasswordEntry
 import java.net.URI
 import java.util.Locale
 
+enum class MatchTrustLevel {
+    VERIFIED,
+    UNVERIFIED_APP_HEURISTIC
+}
+
+data class MatchedCredential(
+    val entry: PasswordEntry,
+    val score: Int,
+    val trustLevel: MatchTrustLevel
+)
+
 /**
  * Intelligent credential matching engine for Android Autofill and Credential Manager.
  * Matches active fillable vault credentials against web domains (browser contexts)
@@ -286,14 +297,45 @@ object AutofillMatcher {
     }
 
     /**
-     * Finds and ranks matching fillable credentials for an autofill or Credential Manager request.
-     * Avoids matching against raw browser package tokens when no webDomain was provided.
+     * Classifies whether filling [entry] into the given autofill context is explicitly verified
+     * or only an unverified heuristic package-token guess for a native Android app (Phishing Guard).
+     *
+     * Verified contexts:
+     * - Any trusted browser request carrying a webDomain (matched against web URLs/domains)
+     * - An entry whose URL is explicitly `androidapp://<packageName>`
+     * - An explicit user-approved `(entryId|packageName)` trust link in [trustedAppLinks]
      */
-    fun findMatches(
+    fun classifyMatchTrust(
+        entry: PasswordEntry,
+        webDomain: String?,
+        packageName: String?,
+        trustedAppLinks: Set<String> = emptySet()
+    ): MatchTrustLevel {
+        if (!webDomain.isNullOrBlank()) {
+            return MatchTrustLevel.VERIFIED
+        }
+        val cleanPkg = packageName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
+            ?: return MatchTrustLevel.UNVERIFIED_APP_HEURISTIC
+
+        if (extractAndroidAppPackage(entry.url) == cleanPkg) {
+            return MatchTrustLevel.VERIFIED
+        }
+        if ("${entry.id}|$cleanPkg" in trustedAppLinks) {
+            return MatchTrustLevel.VERIFIED
+        }
+        return MatchTrustLevel.UNVERIFIED_APP_HEURISTIC
+    }
+
+    /**
+     * Finds and ranks matching fillable credentials alongside their [MatchTrustLevel].
+     * Verified matches are always prioritized ahead of unverified native-app heuristic matches.
+     */
+    fun findMatchesWithTrust(
         entries: List<PasswordEntry>,
         webDomain: String?,
-        packageName: String?
-    ): List<PasswordEntry> {
+        packageName: String?,
+        trustedAppLinks: Set<String> = emptySet()
+    ): List<MatchedCredential> {
         val isTrustedBrowserWithoutDomain =
             webDomain.isNullOrBlank() &&
                 !packageName.isNullOrBlank() &&
@@ -314,20 +356,47 @@ object AutofillMatcher {
         return entries
             .asSequence()
             .filter { isFillableCredential(it) }
-            .map { entry ->
-                entry to scoreEntry(
+            .mapNotNull { entry ->
+                val trust = classifyMatchTrust(
+                    entry = entry,
+                    webDomain = webDomain,
+                    packageName = targetPackageForExactMatch,
+                    trustedAppLinks = trustedAppLinks
+                )
+                val baseScore = scoreEntry(
                     entry = entry,
                     webDomain = webDomain,
                     packageTokens = packageTokens,
                     packageName = targetPackageForExactMatch
                 )
+                val finalScore = if (trust == MatchTrustLevel.VERIFIED && baseScore == 0 &&
+                    targetPackageForExactMatch != null && "${entry.id}|${targetPackageForExactMatch.trim().lowercase(Locale.ROOT)}" in trustedAppLinks
+                ) {
+                    100
+                } else {
+                    baseScore
+                }
+                if (finalScore > 0) MatchedCredential(entry, finalScore, trust) else null
             }
-            .filter { it.second > 0 }
             .sortedWith(
-                compareByDescending<Pair<PasswordEntry, Int>> { it.second }
-                    .thenByDescending { it.first.updatedAt }
+                compareByDescending<MatchedCredential> { it.trustLevel == MatchTrustLevel.VERIFIED }
+                    .thenByDescending { it.score }
+                    .thenByDescending { it.entry.updatedAt }
             )
-            .map { it.first }
             .toList()
+    }
+
+    /**
+     * Finds and ranks matching fillable credentials for an autofill or Credential Manager request.
+     * Avoids matching against raw browser package tokens when no webDomain was provided.
+     */
+    fun findMatches(
+        entries: List<PasswordEntry>,
+        webDomain: String?,
+        packageName: String?,
+        trustedAppLinks: Set<String> = emptySet()
+    ): List<PasswordEntry> {
+        return findMatchesWithTrust(entries, webDomain, packageName, trustedAppLinks)
+            .map { it.entry }
     }
 }

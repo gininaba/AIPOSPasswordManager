@@ -17,13 +17,14 @@ Welcome to **AIPOS Password Manager**, your offline, highly secure credentials v
 
 - **Adding Credentials, Secure Notes & PINs**: Tap the floating `+` button at the bottom right to add a password entry or API key. Only **Title** is required—Username and Password are optional so you can store secure notes, recovery codes, or PINs cleanly.
 - **Encrypted Notes at Rest & Full-Screen Direct Editing**: Notes on both Passwords and API Keys are encrypted individually with AES-256-GCM at rest. Vault list cards display a neutral `"Encrypted note"` preview so sensitive note text never leaks while scrolling.
-  - On any Password or API Key detail view, use the **Copy**, **Expand** (`OpenInFull`), or **Edit (pencil)** icons directly on the **Notes** card header to read or edit long notes full-screen—saving encrypted right in place without jumping back to the top of the screen. (Empty entries also offer a quick **"Tap to add encrypted notes"** row.)
-  - Inside Add/Edit forms, tap **Full Screen** above the Notes field to compose long notes or recovery codes comfortably with optional **Monospace (`</>`)** formatting, live line/character counts, and incognito keyboard protection.
-- **Password & Passphrase Generator (Up to 100 Chars + Offline EFF Wordlist)**:
-  - In the Add/Edit Password screen, tap **Generate Password** to roll a strong password right inside the input field, or tap the **Tune** icon (or open **Password Generator** from Home) for full controls:
-    - Switch between **Password** (`8`–`100` characters) and **Passphrase** (`3`–`12` words from the bundled 7,776-word offline EFF wordlist, with Capitalize and Include Number toggles).
+  - On any Password or API Key detail view, use the **Edit (pencil)**, **Expand** (`OpenInFull`), and **Copy** icons directly on the **Notes** card header (`[Edit] [Expand] [Copy]`) to read or edit long notes full-screen—saving encrypted right in place without jumping back to the top of the screen. (Empty entries also offer a quick **"Tap to add encrypted notes"** row.)
+  - Inside Add/Edit forms, tap **Full Screen** above the Notes field to compose long notes or recovery codes comfortably with theme-matched edge-to-edge bars, optional **Monospace (`</>`)** formatting, live line/character counts, and incognito keyboard protection.
+- **Password & Passphrase Generator (Up to 100 Chars, 26 Words & Persisted Settings)**:
+  - In the Add/Edit Password screen, tap **Generate Password** (or open **Password Generator** from Home) to launch the full generator directly:
+    - Switch between **Password** (`8`–`100` characters) and **Passphrase** (`3`–`26` words from the bundled 7,776-word offline EFF wordlist, with Capitalize and Include Number toggles).
     - Exclude specific characters (or tap **Exclude ambiguous (`O0oIl1|`)**) and pick a separator (`None`, `-`, `_`, `.`, `Space`, or `Custom`) with every-`2..10`-char grouping in Password mode.
-    - **Tap directly inside the generated password/passphrase** to edit it manually—the entropy score (`bits`) updates live, and Passphrase mode verifies each word against the offline wordlist with green/amber pills.
+    - **Tap directly inside the generated password/passphrase** to edit it manually (up to `512` characters)—the entropy score (`bits`) updates live, and Passphrase mode verifies each word against the offline wordlist with green/amber pills.
+    - Your non-secret generator preferences (mode, length, word count, toggles, exclusions, separator, grouping) are saved automatically across app restarts, while generated passwords and history are never written to disk.
     - Tap **Use This Password** / **Use This Passphrase** to insert it directly into your entry form.
 - **Category Folder Badges**: Credential detail views for both Passwords and API Keys prominently display their assigned folder badge with a folder icon beneath the title for instant visual identification.
 - **Custom Icon Selection**: Personalize passwords and API keys with curated Material icons spanning *Developer & Cloud*, *Services & Web*, *Security & Devices*, and *General* categories to easily distinguish services across vault lists, detail views, and home favorites.
@@ -148,7 +149,7 @@ AIPOS Password Manager proactively audits your credentials 100% offline to keep 
 2. **Screen Privacy (`FLAG_SECURE`), Always Protect Lock Screen & Overlay Protection**:
    - Located in **Settings > Security > Screen Privacy** (enabled by default).
    - Blocks screenshots and screen recordings, renders a **theme-matched privacy card** in Android's Recent Apps overview (true-black `#000000` in Dark mode, clean white `#FFFFFF` in Light mode), hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking.
-   - If you turn **Screen Privacy** off in Settings to allow in-app screenshots, a sub-toggle **"Always Protect Lock Screen"** appears (ON by default) so your lock, setup, and Autofill/Passkey unlock screens stay protected unless you explicitly turn that off as well.
+   - If you turn **Screen Privacy** off in Settings to allow in-app screenshots, a sub-toggle **"Always Protect Lock Screen"** appears (ON by default) so your lock, setup, and Autofill/Passkey unlock screens stay protected unless you explicitly turn that off as well. When general Screen Privacy is off, a compact **"Screen Privacy Off • Enable"** shield chip appears in the top-right corner of the Lock Screen so you can re-enable protection in 1 tap (one-way only—turning protection off always requires unlocking the vault first).
 3. **Biometric & Auto-Lock Timers**:
    - Configure automatic lock timers (**Immediately**, **1 Minute**, **5 Minutes**, **10 Minutes**, or **Never**).
    - Require `BIOMETRIC_STRONG`, Master Password, or Local Key File on app resume.
@@ -176,12 +177,16 @@ Fill usernames, passwords, 2FA TOTP codes, and WebAuthn Passkeys into mobile app
    - **Seamless 2-Step Logins**: A domain-scoped **45-second** grace cache carries your unlocked session smoothly from Step 1 (email/username) to Step 2 (**`Password • <Site>`**) without asking you to unlock twice.
    - **Direct 2FA / TOTP Fill**: Supports both single-field and **6-box split numeric** TOTP screens (such as `ebay.de`, `paypal.de`, and `posteo.de`), including per-box digit filling on browser-isolated `maxlength="1"` boxes plus 60-second clipboard copy with paste guidance.
    - **Inline Password Generation**: Registration and password-change forms offer a 1-tap **Suggest strong password** chip.
-3. **Save / Update Prompts & Save Prompt Exceptions**:
+3. **Native App Autofill Phishing Guard & Trusted Autofill Apps**:
+   - Automatic 1-tap inline credential chips are shown only for **Verified Matches** (websites in trusted browsers, exact `androidapp://<package>` entries, or native apps you have explicitly linked).
+   - When filling an unverified native Android app matched only by heuristic name/package similarity, AIPOS asks you to **Verify Native App** showing its exact package name, with choices to **Trust & Link App** (remembered for future logins and backed up in encrypted v8 backups), **Fill Once**, or **Cancel**.
+   - Review or revoke linked native apps anytime under **Settings > Security > Trusted Autofill Apps**.
+4. **Save / Update Prompts & Save Prompt Exceptions**:
    - When logging into a new account or changing a password/PIN (including Android Settings' **Set a PIN** screen), AIPOS offers to save or update the credential (comparing against existing entries first and requiring Biometric, Master Password, or Local Key File confirmation before overwriting). AIPOS automatically excludes its own package so internal dialogs never trigger save prompts.
    - Tap **Don't ask again for `<site/app>`** on the Save dialog—or manage your exception list anytime under **Settings > Security > Save Prompt Exceptions**.
-4. **Searching Vault on the Fly**:
+5. **Searching Vault on the Fly**:
    - If an app is not automatically recognized, tap **"Search AIPOS Vault..."** to open the Material 3 bottom-sheet vault picker and fill any credential.
-5. **100% Offline Passkeys (Android 14+ / API 34+)**:
+6. **100% Offline Passkeys (Android 14+ / API 34+)**:
    - Enable AIPOS as a Passkey & Password provider under **Settings > Security > Passkey & Password Provider**.
    - Create and sign in with WebAuthn / FIDO2 ES256 (P-256) Passkeys completely offline (zero `INTERNET` or `BLUETOOTH` permissions), manage them in the **Passkeys** tab, and copy AIPOS's **AAGUID** (`6169706f-732d-706d-4a10-8f3c52e79b01`) with one tap for enterprise allowlisting.
 
@@ -200,11 +205,17 @@ Fill usernames, passwords, 2FA TOTP codes, and WebAuthn Passkeys into mobile app
   - Tap the **Lock** icon next to Settings on the Home top bar anytime to immediately lock your vault before the auto-lock timer expires.
   - On any new-login Save sheet, tap **Don't ask again for `<site/app>`** to silence future Save prompts for that domain or app—and manage, add, or remove exceptions anytime under **Settings > Security > Save Prompt Exceptions**.
 - **Encrypted Backup Export & Restore**:
-  - Export your vault data and app preferences (including Save Prompt Exceptions) to an encrypted backup file (`aipospm_backup.bin`) using either a dedicated backup password (typed twice) or the **Use Master Password** checkbox (enter your Master Password once—verified against your vault before encrypting so a typo can't lock you out of your backup).
+  - Export your vault data and app preferences (including Save Prompt Exceptions and Trusted Autofill Apps) to an encrypted backup file (`aipospm_backup.bin`) using either a dedicated backup password (typed twice) or the **Use Master Password** checkbox (enter your Master Password once—verified against your vault before encrypting so a typo can't lock you out of your backup).
   - Transfer the encrypted backup file to a new device and import it safely from **Settings > Backup & Restore** or directly from the first-launch **Setup** screen.
-- **Third-Party JSON & CSV Vault Imports**:
-  - Open **Settings > Backup & Restore > Import CSV or JSON Vault**.
+- **Printable PDF Emergency Backup Sheet**:
+  - Go to **Settings > Backup & Restore > Export Printable PDF** and verify your identity (Master Password, Biometrics, or Local Key File).
+  - Review the plaintext security warning and choose which sections to include: **Passwords**, **API Keys**, **Passkey Inventory (Metadata Only)**, **Notes**, **2FA Secrets**, and **Scannable 2FA QR Codes**.
+  - AIPOS renders a clean paginated A4 PDF completely offline via Android's built-in `PdfDocument`—print it offline, store it securely (e.g., in a physical safe), and permanently delete the PDF file from your device afterward.
+- **Direct KeePass `.kdbx`, AliasVault, Bitwarden & CSV Vault Imports**:
+  - Open **Settings > Backup & Restore > Import Vault** (supports `.kdbx`, `.avux`, `.json`, and `.csv` 100% offline):
+  - **KeePass Encrypted Vaults (`.kdbx` 3.1 / 4.0 / 4.1)**: Enter your KeePass Master Password and/or attach your optional Key File (`.keyx`, `.key`, or raw key file) to decrypt directly into AIPOS—importing entries, groups, URLs, notes, and TOTP secrets while skipping the Recycle Bin and entry history, with zero plaintext `.csv` written to storage.
+  - **AliasVault (`.avux`, CXF `.json`, `.csv`)**: Imports logins, TOTP secrets, hierarchical folders, custom fields (preserved in Notes), and WebAuthn/FIDO2 EC P-256 passkeys directly from unencrypted AliasVault `.avux` archives, FIDO CXF `.json` files, or `.csv` exports (if an encrypted `.avex` file is selected, AIPOS guides you to export `.avux` or CXF `.json` first).
   - **Bitwarden JSON (Unencrypted `.json`)**: Imports logins, FIDO2/WebAuthn passkeys (`fido2Credentials`), TOTP secrets, folders, favorites, and encrypted secure notes—with automatic duplicate skipping for passkeys.
-  - **CSV Exports**: Imports UTF-8 BOM-safe localized CSV exports from Bitwarden, KeePass, and 1Password (100% offline).
-  - **Post-Import Cleanup Prompt**: Immediately after importing an unencrypted CSV or JSON export, AIPOS offers 1-tap deletion of the source file (when supported by the storage provider) or reminds you to remove it manually.
+  - **CSV Exports**: Imports UTF-8 BOM-safe localized CSV exports from Bitwarden, KeePass, AliasVault, and 1Password (100% offline).
+  - **Post-Import Cleanup Prompt**: Immediately after importing an unencrypted `.csv`, `.json`, or `.avux` export, AIPOS offers 1-tap deletion of the source file (when supported by the storage provider) or reminds you to remove it manually. Encrypted `.kdbx` vaults skip this prompt since they remain encrypted on disk.
 

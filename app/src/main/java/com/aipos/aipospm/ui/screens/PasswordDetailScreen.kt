@@ -743,20 +743,14 @@ fun PasswordDetailScreen(
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
-                                        onClick = {
-                                            ClipboardHelper.copyAndScheduleClear(context, "Notes", uiState.decryptedNotes)
-                                            isNotesCopied = true
-                                            scope.launch {
-                                                snackbarHostState.showSnackbar("Notes copied (clears in 30s)")
-                                            }
-                                        },
+                                        onClick = { notesDialogMode = NotesDialogMode.EDIT },
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (isNotesCopied) Icons.Default.Check else Icons.Default.ContentCopy,
-                                            contentDescription = if (isNotesCopied) "Copied" else "Copy notes",
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Edit notes directly",
                                             modifier = Modifier.size(18.dp),
-                                            tint = if (isNotesCopied) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     IconButton(
@@ -771,14 +765,20 @@ fun PasswordDetailScreen(
                                         )
                                     }
                                     IconButton(
-                                        onClick = { notesDialogMode = NotesDialogMode.EDIT },
+                                        onClick = {
+                                            ClipboardHelper.copyAndScheduleClear(context, "Notes", uiState.decryptedNotes)
+                                            isNotesCopied = true
+                                            scope.launch {
+                                                snackbarHostState.showSnackbar("Notes copied (clears in 30s)")
+                                            }
+                                        },
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
-                                            contentDescription = "Edit notes directly",
+                                            imageVector = if (isNotesCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                                            contentDescription = if (isNotesCopied) "Copied" else "Copy notes",
                                             modifier = Modifier.size(18.dp),
-                                            tint = MaterialTheme.colorScheme.primary
+                                            tint = if (isNotesCopied) semantic.success else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }

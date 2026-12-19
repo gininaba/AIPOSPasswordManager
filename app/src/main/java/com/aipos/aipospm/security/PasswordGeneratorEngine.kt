@@ -51,6 +51,28 @@ data class PasswordGenerationResult(
 )
 
 /**
+ * Non-secret generator configuration persisted across app restarts (#36).
+ * Generated passwords and session history are intentionally excluded and stay RAM-only.
+ */
+data class GeneratorPreferences(
+    val mode: GeneratorMode = GeneratorMode.PASSWORD,
+    val length: Int = PasswordGeneratorEngine.DEFAULT_PASSWORD_LENGTH,
+    val useUppercase: Boolean = true,
+    val useLowercase: Boolean = true,
+    val useDigits: Boolean = true,
+    val useSymbols: Boolean = true,
+    val excludedChars: String = "",
+    val passwordSeparatorPreset: SeparatorPreset = SeparatorPreset.NONE,
+    val passwordCustomSeparator: String = "",
+    val passwordGroupSize: Int = PasswordGeneratorEngine.DEFAULT_GROUP_SIZE,
+    val wordCount: Int = PasswordGeneratorEngine.DEFAULT_WORD_COUNT,
+    val capitalizeWords: Boolean = true,
+    val includeNumber: Boolean = false,
+    val passphraseSeparatorPreset: SeparatorPreset = SeparatorPreset.DASH,
+    val passphraseCustomSeparator: String = ""
+)
+
+/**
  * Pure-JVM cryptographic password & passphrase generation, formatting, entropy calculation,
  * and offline wordlist verification engine (#27).
  */
@@ -65,10 +87,10 @@ object PasswordGeneratorEngine {
     const val DEFAULT_GROUP_SIZE = 4
 
     const val MIN_WORD_COUNT = 3
-    const val MAX_WORD_COUNT = 12
+    const val MAX_WORD_COUNT = 26
     const val DEFAULT_WORD_COUNT = 5
 
-    const val MAX_MANUAL_INPUT_LENGTH = 256
+    const val MAX_MANUAL_INPUT_LENGTH = 512
     const val AMBIGUOUS_CHARS = "O0oIl1|"
 
     private const val UPPERCASE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"

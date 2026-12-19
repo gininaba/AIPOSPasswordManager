@@ -105,7 +105,20 @@ class AiposAutofillService : AutofillService() {
                 }
 
                 val passwords = database.passwordDao().getActivePasswordsList()
-                val baseMatches = AutofillMatcher.findMatches(passwords, parsed.webDomain, parsed.packageName)
+                val trustedAppLinks = vaultPrefs.getTrustedAutofillAppLinks()
+                val allMatchesWithTrust = AutofillMatcher.findMatchesWithTrust(
+                    entries = passwords,
+                    webDomain = parsed.webDomain,
+                    packageName = parsed.packageName,
+                    trustedAppLinks = trustedAppLinks
+                )
+                // Phishing Guard (§1.7): only expose 1-tap inline credential chips for VERIFIED
+                // matches (trusted browser domains, exact androidapp://<pkg> URLs, or user-linked apps).
+                // Unverified heuristic native-app matches stay behind the AIPOS Vault chip so the
+                // user explicitly reviews and confirms the exact packageName before filling.
+                val verifiedBaseMatches = allMatchesWithTrust
+                    .filter { it.trustLevel == MatchTrustLevel.VERIFIED }
+                    .map { it.entry }
 
                 // Promote the account authenticated seconds ago on Step 1 to #1 for Step 2 / Step 3
                 val keyguardLocked = getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
@@ -119,15 +132,24 @@ class AiposAutofillService : AutofillService() {
                     )
                 }
                 val matches: List<PasswordEntry> = if (recentEntryId != null) {
-                    val recentEntry = baseMatches.firstOrNull { it.id == recentEntryId }
-                        ?: passwords.firstOrNull { it.id == recentEntryId && AutofillMatcher.isFillableCredential(it) }
+                    val recentEntry = verifiedBaseMatches.firstOrNull { it.id == recentEntryId }
+                        ?: passwords.firstOrNull { candidate ->
+                            candidate.id == recentEntryId &&
+                                AutofillMatcher.isFillableCredential(candidate) &&
+                                AutofillMatcher.classifyMatchTrust(
+                                    entry = candidate,
+                                    webDomain = parsed.webDomain,
+                                    packageName = parsed.packageName,
+                                    trustedAppLinks = trustedAppLinks
+                                ) == MatchTrustLevel.VERIFIED
+                        }
                     if (recentEntry != null) {
-                        listOf(recentEntry) + baseMatches.filterNot { it.id == recentEntryId }
+                        listOf(recentEntry) + verifiedBaseMatches.filterNot { it.id == recentEntryId }
                     } else {
-                        baseMatches
+                        verifiedBaseMatches
                     }
                 } else {
-                    baseMatches
+                    verifiedBaseMatches
                 }
 
                 val responseBuilder = FillResponse.Builder()

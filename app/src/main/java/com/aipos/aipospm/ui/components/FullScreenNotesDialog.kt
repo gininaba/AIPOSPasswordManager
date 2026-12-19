@@ -1,5 +1,7 @@
 package com.aipos.aipospm.ui.components
 
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
@@ -145,6 +148,7 @@ fun FullScreenNotesDialog(
         )
     ) {
         val view = LocalView.current
+        val surfaceColorArgb = MaterialTheme.colorScheme.surface.toArgb()
         if (!view.isInEditMode) {
             SideEffect {
                 val dialogWindow = (view.parent as? DialogWindowProvider)?.window
@@ -153,6 +157,24 @@ fun FullScreenNotesDialog(
                         WindowManager.LayoutParams.MATCH_PARENT,
                         WindowManager.LayoutParams.MATCH_PARENT
                     )
+                    dialogWindow.setBackgroundDrawable(ColorDrawable(surfaceColorArgb))
+                    dialogWindow.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                    @Suppress("DEPRECATION")
+                    dialogWindow.clearFlags(
+                        WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                            WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+                            WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
+                    )
+                    dialogWindow.setDimAmount(0f)
+                    @Suppress("DEPRECATION")
+                    dialogWindow.statusBarColor = android.graphics.Color.TRANSPARENT
+                    @Suppress("DEPRECATION")
+                    dialogWindow.navigationBarColor = android.graphics.Color.TRANSPARENT
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        @Suppress("DEPRECATION")
+                        dialogWindow.isStatusBarContrastEnforced = false
+                        dialogWindow.isNavigationBarContrastEnforced = false
+                    }
                     WindowCompat.setDecorFitsSystemWindows(dialogWindow, false)
                     @Suppress("DEPRECATION")
                     dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -255,12 +277,14 @@ fun FullScreenNotesDialog(
                 bottomBar = {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .imePadding()
-                            .navigationBarsPadding()
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .imePadding()
+                                .navigationBarsPadding()
+                        ) {
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                             )

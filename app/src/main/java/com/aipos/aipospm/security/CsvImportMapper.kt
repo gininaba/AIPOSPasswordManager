@@ -44,21 +44,24 @@ object CsvImportMapper {
         val headers = rows[0].map { it.replace("\uFEFF", "").trim().lowercase() }
         val entries = mutableListOf<PlaintextImportEntry>()
 
-        // Header mapping aliases (English + common localized exports: RU, DE, FR, ES)
+        // Header mapping aliases (English + AliasVault + common localized exports: RU, DE, FR, ES)
         val titleIdxs = listOf(
-            "title", "name", "item title", "service", "account",
+            "title", "name", "servicename", "item title", "service", "account",
             "название", "имя", "titel", "nom", "título", "nombre"
         )
         val usernameIdxs = listOf(
             "username", "login_username", "user name", "user", "email", "login",
             "логин", "имя пользователя", "benutzername", "nom d'utilisateur", "usuario"
         )
+        val aliasEmailIdxs = listOf(
+            "aliasemail", "alias_email"
+        )
         val passwordIdxs = listOf(
-            "password", "login_password", "pass", "code",
+            "password", "currentpassword", "login_password", "pass", "code",
             "пароль", "passwort", "mot de passe", "contraseña"
         )
         val urlIdxs = listOf(
-            "url", "login_uri", "website", "link", "uri",
+            "url", "serviceurl", "login_uri", "website", "link", "uri",
             "сайт", "адрес", "webseite", "site web", "sitio web"
         )
         val notesIdxs = listOf(
@@ -66,7 +69,7 @@ object CsvImportMapper {
             "заметки", "примечания", "notizen", "remarques", "notas"
         )
         val categoryIdxs = listOf(
-            "group", "folder", "category",
+            "group", "folder", "folderpath", "category",
             "папка", "группа", "категория", "ordner", "kategorie", "dossier", "catégorie", "carpeta", "categoría"
         )
         val favoriteIdxs = listOf(
@@ -74,7 +77,7 @@ object CsvImportMapper {
             "избранное", "favorit", "favori", "favorito"
         )
         val totpIdxs = listOf(
-            "totp", "login_totp", "one-time password", "totp_secret", "otpauth", "2fa", "otp"
+            "totp", "twofactorsecret", "login_totp", "one-time password", "totp_secret", "otpauth", "2fa", "otp"
         )
 
         fun findIndex(names: List<String>): Int {
@@ -87,6 +90,7 @@ object CsvImportMapper {
 
         val titleCol = findIndex(titleIdxs)
         val usernameCol = findIndex(usernameIdxs)
+        val aliasEmailCol = findIndex(aliasEmailIdxs)
         val passwordCol = findIndex(passwordIdxs)
         val urlCol = findIndex(urlIdxs)
         val notesCol = findIndex(notesIdxs)
@@ -111,11 +115,28 @@ object CsvImportMapper {
             }
 
             val title = getVal(titleCol)
-            val username = getVal(usernameCol)
+            val rawUsername = getVal(usernameCol)
+            val aliasEmail = getVal(aliasEmailCol)
+            val username = rawUsername.ifBlank { aliasEmail }
             // Preserve leading/trailing spaces in passwords verbatim
             val password = getVal(passwordCol, trim = false)
-            val url = getVal(urlCol)
-            val notes = getVal(notesCol)
+            val rawUrl = getVal(urlCol)
+            val urlList = rawUrl.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val url = urlList.firstOrNull().orEmpty()
+            val baseNotes = getVal(notesCol)
+            val extraNotes = buildList {
+                if (rawUsername.isNotBlank() && aliasEmail.isNotBlank() && !rawUsername.equals(aliasEmail, ignoreCase = true)) {
+                    add("Alias Email: $aliasEmail")
+                }
+                if (urlList.size > 1) {
+                    add("Additional URLs: ${urlList.drop(1).joinToString(", ")}")
+                }
+            }
+            val notes = when {
+                extraNotes.isEmpty() -> baseNotes
+                baseNotes.isBlank() -> extraNotes.joinToString("\n")
+                else -> "$baseNotes\n\n${extraNotes.joinToString("\n")}"
+            }
             val category = getVal(categoryCol).ifBlank { null }
             val favoriteStr = getVal(favoriteCol).lowercase()
             val isFavorite = favoriteStr == "1" || favoriteStr == "true" || favoriteStr == "yes"
