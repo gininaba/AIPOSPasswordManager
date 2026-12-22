@@ -63,6 +63,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.aipos.aipospm.autofill.AutofillMatcher
+import com.aipos.aipospm.autofill.AutofillSessionCache
 import com.aipos.aipospm.security.ClipboardHelper
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -709,7 +711,24 @@ fun PasswordDetailScreen(
                                     return@DetailField
                                 }
                                 val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, parsedUri)
-                                context.startActivity(intent)
+                                val shouldSeedGrace = AutofillMatcher.isFillableCredential(entry) ||
+                                    !entry.encryptedTotpSecret.isNullOrBlank()
+                                if (shouldSeedGrace) {
+                                    AutofillSessionCache.ensureScreenOffObserver(context)
+                                    // Seed before startActivity to avoid a race with a warm browser (#40)
+                                    AutofillSessionCache.recordVaultUrlLaunch(
+                                        entryId = entry.id,
+                                        url = formattedUrl
+                                    )
+                                }
+                                try {
+                                    context.startActivity(intent)
+                                } catch (e: Exception) {
+                                    if (shouldSeedGrace) {
+                                        AutofillSessionCache.clear()
+                                    }
+                                    throw e
+                                }
                             } catch (_: Exception) {
                                 scope.launch {
                                     snackbarHostState.showSnackbar("Could not open browser for this URL")

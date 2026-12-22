@@ -47,17 +47,10 @@ object WindowSecurityHelper {
 
     /**
      * Evaluates whether FLAG_SECURE and the Recent Apps privacy card should be active for a window.
-     * - When general Screen Privacy is ON: always protected everywhere.
-     * - When Screen Privacy is OFF and Always Protect Lock Screen is ON (default):
-     *   lock, setup, and authentication windows remain protected (#29).
-     * - When both are OFF: screenshots and Recent Apps previews are allowed everywhere.
+     * Screen Privacy is a single global security switch (ON by default everywhere).
      */
-    internal fun shouldProtectWindow(
-        isScreenSecurityEnabled: Boolean,
-        isProtectLockScreenEnabled: Boolean,
-        isLockOrAuthScreen: Boolean
-    ): Boolean {
-        return isScreenSecurityEnabled || (isProtectLockScreenEnabled && isLockOrAuthScreen)
+    internal fun shouldProtectWindow(isScreenSecurityEnabled: Boolean): Boolean {
+        return isScreenSecurityEnabled
     }
 
     internal fun resolveEffectiveDarkTheme(

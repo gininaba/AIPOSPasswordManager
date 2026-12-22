@@ -29,7 +29,6 @@ class MasterPasswordManager(context: Context) {
         private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
         private const val KEY_AUTO_LOCK_TIMEOUT = "auto_lock_timeout"
         private const val KEY_SCREEN_SECURITY_ENABLED = "screen_security_enabled"
-        private const val KEY_PROTECT_LOCK_SCREEN_ENABLED = "protect_lock_screen_enabled"
         private const val KEY_RECOVERY_KEY_HASH = "recovery_key_hash"
         private const val KEY_RECOVERY_SALT = "recovery_salt"
         private const val KEY_RECOVERY_ITERATIONS = "recovery_key_iterations"
@@ -547,21 +546,6 @@ class MasterPasswordManager(context: Context) {
      */
     fun setScreenSecurityEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SCREEN_SECURITY_ENABLED, enabled).apply()
-    }
-
-    /**
-     * Check if the lock, setup, and unlock screens remain protected with FLAG_SECURE
-     * even when general in-app Screen Privacy is turned off (#29). Defaults to true.
-     */
-    fun isProtectLockScreenEnabled(): Boolean {
-        return prefs.getBoolean(KEY_PROTECT_LOCK_SCREEN_ENABLED, true)
-    }
-
-    /**
-     * Enable or disable always protecting the lock/setup/unlock screens when Screen Privacy is off.
-     */
-    fun setProtectLockScreenEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_PROTECT_LOCK_SCREEN_ENABLED, enabled).apply()
     }
 
     private fun generateSalt(): ByteArray {

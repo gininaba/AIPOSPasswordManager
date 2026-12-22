@@ -29,8 +29,7 @@ data class AuthUiState(
     val passwordStrength: PasswordStrength = PasswordStrength.NONE,
     val autoLockTimeout: Int = 5,
     val isPasswordBreached: Boolean = false,
-    val isScreenSecurityEnabled: Boolean = true,
-    val isProtectLockScreenEnabled: Boolean = true
+    val isScreenSecurityEnabled: Boolean = true
 )
 
 enum class PasswordStrength {
@@ -52,8 +51,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             isKeyFileEnabled = masterPasswordManager.isKeyFileEnabled(),
             keyFileLabel = masterPasswordManager.getKeyFileLabel(),
             autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
-            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
-            isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled()
+            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
         )
     )
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
@@ -431,21 +429,6 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(isScreenSecurityEnabled = enabled)
     }
 
-    /**
-     * One-way hardening shortcut available on the unauthenticated Lock Screen (#37):
-     * allows immediately turning Screen Privacy ON if it was previously disabled in Settings,
-     * while never allowing an unauthenticated caller to weaken or disable FLAG_SECURE.
-     */
-    fun enableScreenSecurityFromLockScreen() {
-        masterPasswordManager.setScreenSecurityEnabled(true)
-        _uiState.value = _uiState.value.copy(isScreenSecurityEnabled = true)
-    }
-
-    fun setProtectLockScreen(enabled: Boolean) {
-        masterPasswordManager.setProtectLockScreenEnabled(enabled)
-        _uiState.value = _uiState.value.copy(isProtectLockScreenEnabled = enabled)
-    }
-
     fun refreshSettingsFromStorage() {
         _uiState.value = _uiState.value.copy(
             isMasterPasswordSet = masterPasswordManager.isMasterPasswordSet(),
@@ -453,8 +436,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             isKeyFileEnabled = masterPasswordManager.isKeyFileEnabled(),
             keyFileLabel = masterPasswordManager.getKeyFileLabel(),
             autoLockTimeout = masterPasswordManager.getAutoLockTimeout(),
-            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
-            isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled()
+            isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled()
         )
     }
 

@@ -105,12 +105,7 @@ class AutofillSaveActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         WindowSecurityHelper.applyOverlayProtection(this)
 
-        if (WindowSecurityHelper.shouldProtectWindow(
-                isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
-                isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled(),
-                isLockOrAuthScreen = true
-            )
-        ) {
+        if (WindowSecurityHelper.shouldProtectWindow(masterPasswordManager.isScreenSecurityEnabled())) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE

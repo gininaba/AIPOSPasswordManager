@@ -40,6 +40,28 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.8.0-rc.1",
+            minVersionCode = 24,
+            headline = "v1.8.0-rc.1 — Release Candidate 1: 45s Vault-Link Autofill Grace Window, SPA Step-2 Hardening & Clean Global Screen Privacy",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "45s Autofill Grace Window for Links Opened from AIPOS (#40)",
+                    description = "Opening a saved http(s) website link from Password Details seeds a 45-second domain-scoped Autofill grace window (strictly restricted to verified browsers and cleared on screen-off or lock) so you can autofill in 1 tap without unlocking twice.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                ),
+                ReleaseHighlight(
+                    title = "SPA Step-2 Autofill Dataset Isolation (#21)",
+                    description = "On single-page 2-step logins (such as buymeacoffee.com/login) where the email field stays visible above the newly revealed password input, Step 2 cleanly targets only the password field without re-triggering email input events.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                ),
+                ReleaseHighlight(
+                    title = "Clean Global Screen Privacy & Read-Only Lock Screen (#37)",
+                    description = "Simplified Screen Privacy back to a single global switch in Settings → Security (ON by default) and removed the Lock Screen chip so the Lock Screen stays uncluttered and strictly unmodifiable while locked.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.8.0-beta.2",
             minVersionCode = 23,
             headline = "v1.8.0-beta.2 — Direct KeePass .kdbx Import, AliasVault Import, Printable PDF Backup, App Trust Guard & UI Polish",

@@ -20,10 +20,16 @@ object AutofillSessionCache {
 
     const val DEFAULT_GRACE_WINDOW_MS = 45_000L
 
+    internal enum class SessionOrigin {
+        AUTHENTICATED_FILL,
+        VAULT_URL_LAUNCH
+    }
+
     private data class SessionRecord(
         val entryId: Int,
         val normalizedDomain: String?,
         val packageName: String?,
+        val origin: SessionOrigin,
         val expiresAtElapsedMs: Long
     )
 
@@ -85,6 +91,34 @@ object AutofillSessionCache {
             entryId = entryId,
             normalizedDomain = cleanDomain,
             packageName = cleanPkg,
+            origin = SessionOrigin.AUTHENTICATED_FILL,
+            expiresAtElapsedMs = clockMillis() + graceWindowMs
+        )
+    }
+
+    /**
+     * Records a 45-second domain-scoped grace window when the user explicitly opens a saved
+     * credential's http(s) Website URL from inside the unlocked AIPOS vault (#40).
+     *
+     * Because the target browser package is chosen by Android's Intent resolver, [matchesContext]
+     * strictly restricts VAULT_URL_LAUNCH records to verified web browsers in
+     * [AutofillMatcher.TRUSTED_BROWSER_PACKAGES] visiting the same-site domain.
+     */
+    fun recordVaultUrlLaunch(
+        entryId: Int,
+        url: String?,
+        graceWindowMs: Long = DEFAULT_GRACE_WINDOW_MS
+    ) {
+        if (entryId <= 0) return
+        val trimmed = url?.trim().orEmpty()
+        if (trimmed.startsWith("androidapp://", ignoreCase = true)) return
+        val cleanDomain = normalizeDomain(trimmed) ?: return
+
+        current = SessionRecord(
+            entryId = entryId,
+            normalizedDomain = cleanDomain,
+            packageName = null,
+            origin = SessionOrigin.VAULT_URL_LAUNCH,
             expiresAtElapsedMs = clockMillis() + graceWindowMs
         )
     }
@@ -96,6 +130,35 @@ object AutofillSessionCache {
     fun getRecentEntryForContext(webDomain: String?, packageName: String?): Int? {
         val record = activeRecord() ?: return null
         return if (matchesContext(record, webDomain, packageName)) record.entryId else null
+    }
+
+    /**
+     * Returns true only when Step 1 has already been filled in this grace session (as opposed to
+     * a fresh [SessionOrigin.VAULT_URL_LAUNCH] where the user has not yet filled any login field).
+     */
+    fun hasCompletedStep1Fill(webDomain: String?, packageName: String?): Boolean {
+        val record = activeRecord() ?: return false
+        return record.origin == SessionOrigin.AUTHENTICATED_FILL &&
+            matchesContext(record, webDomain, packageName)
+    }
+
+    /**
+     * Transitions an active [SessionOrigin.VAULT_URL_LAUNCH] record to [SessionOrigin.AUTHENTICATED_FILL]
+     * and pins it to the active browser [packageName] once Step 1 is filled via the grace window,
+     * strictly preserving the original [SessionRecord.expiresAtElapsedMs] (never extending TTL).
+     */
+    fun markStep1FilledIfActive(entryId: Int, webDomain: String?, packageName: String?) {
+        if (entryId <= 0) return
+        val record = activeRecord() ?: return
+        if (record.entryId != entryId) return
+        if (!matchesContext(record, webDomain, packageName)) return
+        if (record.origin == SessionOrigin.VAULT_URL_LAUNCH) {
+            val cleanPkg = normalizePackage(packageName) ?: record.packageName
+            current = record.copy(
+                packageName = cleanPkg,
+                origin = SessionOrigin.AUTHENTICATED_FILL
+            )
+        }
     }
 
     /**
@@ -140,6 +203,18 @@ object AutofillSessionCache {
     ): Boolean {
         val reqDomain = normalizeDomain(webDomain)
         val reqPkg = normalizePackage(packageName)
+
+        // Vault URL launches (packageName == null) MUST only match verified web browsers so an
+        // untrusted native app cannot spoof ViewStructure.setWebDomain() to claim the grace window.
+        if (record.origin == SessionOrigin.VAULT_URL_LAUNCH) {
+            if (reqPkg == null || reqPkg !in AutofillMatcher.TRUSTED_BROWSER_PACKAGES) {
+                return false
+            }
+            if (record.normalizedDomain == null || reqDomain == null) {
+                return false
+            }
+            return isSameSiteDomain(record.normalizedDomain, reqDomain)
+        }
 
         // If the original session recorded a specific package (browser or native app), require the same package
         if (record.packageName != null && reqPkg != record.packageName) {

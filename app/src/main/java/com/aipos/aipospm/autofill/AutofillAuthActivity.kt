@@ -197,12 +197,7 @@ class AutofillAuthActivity : FragmentActivity() {
         WindowSecurityHelper.applyOverlayProtection(this)
         AutofillSessionCache.ensureScreenOffObserver(this)
 
-        if (WindowSecurityHelper.shouldProtectWindow(
-                isScreenSecurityEnabled = masterPasswordManager.isScreenSecurityEnabled(),
-                isProtectLockScreenEnabled = masterPasswordManager.isProtectLockScreenEnabled(),
-                isLockOrAuthScreen = true
-            )
-        ) {
+        if (WindowSecurityHelper.shouldProtectWindow(masterPasswordManager.isScreenSecurityEnabled())) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE
@@ -274,7 +269,7 @@ class AutofillAuthActivity : FragmentActivity() {
                         if (isOtpOnlyFlow && otpFieldIds.isNotEmpty()) {
                             fulfillOtp(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage)
                         } else {
-                            fulfillAutofill(entry, usernameId, passwordId, webDomain, targetPackage)
+                            fulfillAutofill(entry, usernameId, passwordId, webDomain, targetPackage, prefillUsername)
                         }
                     },
                     onUseGeneratedPassword = { title, username, password ->
@@ -383,7 +378,7 @@ class AutofillAuthActivity : FragmentActivity() {
                                 } else if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                                     fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                 } else {
-                                    fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
+                                    fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername)
                                 }
                             } else {
                                 onDismiss()
@@ -425,7 +420,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     } else if (initialMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                         fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = fromRealAuth)
                     } else {
-                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth)
+                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth, prefillUsername = prefillUsername)
                     }
                 } else {
                     withContext(Dispatchers.Main) { onDismiss() }
@@ -1385,10 +1380,11 @@ class AutofillAuthActivity : FragmentActivity() {
         usernameId: AutofillId?,
         passwordId: AutofillId?,
         webDomain: String?,
-        targetPackage: String?
+        targetPackage: String?,
+        prefillUsername: String = ""
     ) {
         lifecycleScope.launch {
-            fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
+            fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername)
         }
     }
 
@@ -1446,9 +1442,12 @@ class AutofillAuthActivity : FragmentActivity() {
             }
         }
 
-        // Only record a new grace window after real user authentication (prevents infinite TTL chaining)
+        // Only record a new grace window after real user authentication (prevents infinite TTL chaining);
+        // if consuming an in-app URL launch grace window (#40), pin browser package without extending TTL.
         if (fromRealAuth) {
             AutofillSessionCache.recordAuthenticatedFill(entry.id, webDomain, targetPackage)
+        } else {
+            AutofillSessionCache.markStep1FilledIfActive(entry.id, webDomain, targetPackage)
         }
         val showPasteHint = otpFieldIds.size == 1 && singleCharOtpBoxIndex == 1
         val showToast = !(otpFieldIds.size == 1 && singleCharOtpBoxIndex >= 2)
@@ -1476,7 +1475,8 @@ class AutofillAuthActivity : FragmentActivity() {
         passwordId: AutofillId?,
         webDomain: String?,
         targetPackage: String?,
-        fromRealAuth: Boolean
+        fromRealAuth: Boolean,
+        prefillUsername: String = ""
     ) {
         if (usernameId == null && passwordId == null) {
             withContext(Dispatchers.Main) {
@@ -1507,7 +1507,14 @@ class AutofillAuthActivity : FragmentActivity() {
         val datasetBuilder = Dataset.Builder()
         var hasAnyValue = false
 
-        if (usernameId != null && entry.username.isNotBlank()) {
+        // On SPA Step 2 forms where #user_email already matches entry.username, avoid re-injecting
+        // usernameId alongside passwordId so React/Vue onChange listeners cannot reset Step 2 (#21).
+        val skipRedundantUsername = passwordId != null &&
+            !decryptedPassword.isNullOrEmpty() &&
+            prefillUsername.isNotBlank() &&
+            prefillUsername.trim().equals(entry.username.trim(), ignoreCase = true)
+
+        if (usernameId != null && entry.username.isNotBlank() && !skipRedundantUsername) {
             datasetBuilder.setValue(usernameId, AutofillValue.forText(entry.username))
             hasAnyValue = true
         }
@@ -1524,9 +1531,12 @@ class AutofillAuthActivity : FragmentActivity() {
             return
         }
 
-        // Only start/refresh the 45s grace window after a real biometric/master-password unlock
+        // Only start/refresh the 45s grace window after a real biometric/master-password unlock;
+        // if consuming an in-app URL launch grace window (#40), lock onto this browser without extending TTL.
         if (fromRealAuth) {
             AutofillSessionCache.recordAuthenticatedFill(entry.id, webDomain, targetPackage)
+        } else {
+            AutofillSessionCache.markStep1FilledIfActive(entry.id, webDomain, targetPackage)
         }
 
         // Only auto-copy 2FA TOTP to clipboard when actually filling a password field (never early on Step 1 username-only)

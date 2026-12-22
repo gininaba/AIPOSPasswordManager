@@ -1,5 +1,6 @@
 package com.aipos.aipospm
 
+import com.aipos.aipospm.autofill.AiposAutofillService
 import com.aipos.aipospm.autofill.AutofillSessionCache
 import com.aipos.aipospm.autofill.AutofillTotpNotifier
 import com.aipos.aipospm.data.AppThemeMode
@@ -109,6 +110,141 @@ class AutofillSessionAndSettingsBackupTest {
     }
 
     @Test
+    fun testVaultUrlLaunchGraceWindow_trustedBrowsersOnlyAndNonExtendableTtl() {
+        // Issue #40: opening https://github.com/login from unlocked PasswordDetailScreen seeds a 45s grace window
+        AutofillSessionCache.recordVaultUrlLaunch(
+            entryId = 88,
+            url = "https://github.com/login"
+        )
+
+        // Matches verified browsers on same-site domain / subdomain
+        assertTrue(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", "eu.weblibre.gecko"))
+        assertTrue(AutofillSessionCache.isEntryRecentlyUnlocked(88, "signin.github.com", "com.android.chrome"))
+        assertEquals(88, AutofillSessionCache.getRecentEntryForContext("github.com", "org.mozilla.fennec_fdroid"))
+
+        // Before Step 1 is filled, hasCompletedStep1Fill MUST be false so 1-page logins fill BOTH username & password
+        assertFalse(AutofillSessionCache.hasCompletedStep1Fill("github.com", "com.android.chrome"))
+
+        // SECURITY: Untrusted native app spoofing ViewStructure.setWebDomain("github.com") MUST be rejected!
+        assertFalse(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", "com.evil.phisher"))
+        assertNull(AutofillSessionCache.getRecentEntryForContext("github.com", "com.evil.phisher"))
+        assertFalse(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", null))
+
+        // SECURITY: Cross-domain tab in a trusted browser MUST be rejected!
+        assertFalse(AutofillSessionCache.isEntryRecentlyUnlocked(88, "evil.com", "com.android.chrome"))
+        assertFalse(AutofillSessionCache.isEntryRecentlyUnlocked(88, null, "com.android.chrome"))
+
+        // Advance 20s and simulate Step 1 fill via grace window -> transitions to AUTHENTICATED_FILL
+        // pinned to com.android.chrome WITHOUT extending the original 45s expiry
+        fakeNowMs += 20_000L
+        AutofillSessionCache.markStep1FilledIfActive(88, "github.com", "com.android.chrome")
+        assertTrue(AutofillSessionCache.hasCompletedStep1Fill("github.com", "com.android.chrome"))
+        assertTrue(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", "com.android.chrome"))
+        // Now pinned strictly to com.android.chrome (other browsers can no longer use it)
+        assertFalse(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", "eu.weblibre.gecko"))
+
+        // Original expiry is at 145_000ms (25s remaining, NOT 45s)
+        fakeNowMs += 24_999L
+        assertTrue(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", "com.android.chrome"))
+        fakeNowMs += 2L
+        assertFalse(AutofillSessionCache.isEntryRecentlyUnlocked(88, "github.com", "com.android.chrome"))
+
+        // androidapp:// URLs must never seed a browser VAULT_URL_LAUNCH record
+        AutofillSessionCache.recordVaultUrlLaunch(entryId = 89, url = "androidapp://com.example.bank")
+        assertNull(AutofillSessionCache.getRecentEntryForContext("com.example.bank", "com.android.chrome"))
+    }
+
+    @Test
+    fun testResolveLoginDatasetTargetIds_spaStep2IsolationVsStandard1PageLogin() {
+        // Case A: Standard 1-page login (username focused, empty) -> targets BOTH username & password
+        assertEquals(
+            listOf("user_email", "password"),
+            AiposAutofillService.resolveLoginDatasetTargetIds(
+                usernameId = "user_email",
+                passwordId = "password",
+                confirmPasswordId = null,
+                focusedId = "user_email",
+                usernameText = null,
+                hasCompletedStep1Session = false
+            )
+        )
+
+        // Case B: Standard 1-page login (password focused first while username is still blank) -> targets BOTH
+        assertEquals(
+            listOf("user_email", "password"),
+            AiposAutofillService.resolveLoginDatasetTargetIds(
+                usernameId = "user_email",
+                passwordId = "password",
+                confirmPasswordId = null,
+                focusedId = "password",
+                usernameText = "",
+                hasCompletedStep1Session = false
+            )
+        )
+
+        // Case C: BMAC2.html SPA Step 2 (#user_email already populated, #password dynamically mounted & focused)
+        // -> targets ONLY #password so React onChange / Chromium Partition 1 is never disturbed (#21)
+        assertEquals(
+            listOf("password"),
+            AiposAutofillService.resolveLoginDatasetTargetIds(
+                usernameId = "user_email",
+                passwordId = "password",
+                confirmPasswordId = null,
+                focusedId = "password",
+                usernameText = "alice@example.com",
+                hasCompletedStep1Session = false
+            )
+        )
+
+        // Case D: Step 2 after Step 1 authenticated fill (even if usernameText not reported) -> targets ONLY #password
+        assertEquals(
+            listOf("password"),
+            AiposAutofillService.resolveLoginDatasetTargetIds(
+                usernameId = "user_email",
+                passwordId = "password",
+                confirmPasswordId = null,
+                focusedId = "password",
+                usernameText = null,
+                hasCompletedStep1Session = true
+            )
+        )
+
+        // Multi-account check: when #user_email already matches the selected entry, skip redundant username fill;
+        // when a user picks a DIFFERENT account on a pre-filled 1-page login, still update #user_email!
+        assertNull(
+            AiposAutofillService.resolveEntryUsernameTargetId(
+                usernameId = "user_email",
+                passwordId = "password",
+                focusedId = "password",
+                usernameText = "alice@example.com",
+                entryUsername = "ALICE@example.com",
+                hasCompletedStep1Session = false
+            )
+        )
+        assertEquals(
+            "user_email",
+            AiposAutofillService.resolveEntryUsernameTargetId(
+                usernameId = "user_email",
+                passwordId = "password",
+                focusedId = "password",
+                usernameText = "alice@example.com",
+                entryUsername = "bob@example.com",
+                hasCompletedStep1Session = false
+            )
+        )
+        assertNull(
+            AiposAutofillService.resolveEntryUsernameTargetId(
+                usernameId = "user_email",
+                passwordId = "password",
+                focusedId = "password",
+                usernameText = "alice@example.com",
+                entryUsername = "bob@example.com",
+                hasCompletedStep1Session = true
+            )
+        )
+    }
+
+    @Test
     fun testTotpGenerateFreshCodeWindowRollover() {
         // RFC 6238 test secret ("12345678901234567890" in Base32)
         val secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
@@ -188,7 +324,7 @@ class AutofillSessionAndSettingsBackupTest {
         assertFalse(VaultPreferencesManager.shouldShowWhatsNew(lastSeenVersionCode = -1, currentVersionCode = 0))
 
         val latest = ReleaseChangelogCatalog.latestRelease()
-        assertEquals("1.8.0-beta.2", latest.versionName)
+        assertEquals("1.8.0-rc.1", latest.versionName)
         assertTrue(latest.highlights.isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.historicalReleases().isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.GITHUB_RELEASES_URL.startsWith("https://github.com/"))
@@ -251,16 +387,9 @@ class AutofillSessionAndSettingsBackupTest {
         assertEquals(android.graphics.Color.BLACK, WindowSecurityHelper.resolvePrivacyCardColor(isDarkTheme = true))
         assertEquals(android.graphics.Color.WHITE, WindowSecurityHelper.resolvePrivacyCardColor(isDarkTheme = false))
 
-        // Issue #29: Granular lock-screen privacy truth table (all 6 states)
-        // 1-2: Screen Privacy ON -> always protected regardless of screen or sub-toggle
-        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = true, isProtectLockScreenEnabled = true, isLockOrAuthScreen = false))
-        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = true, isProtectLockScreenEnabled = false, isLockOrAuthScreen = true))
-        // 3-4: Screen Privacy OFF + Always Protect Lock Screen ON (default) -> vault allowed, lock/auth protected
-        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = true, isLockOrAuthScreen = false))
-        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = true, isLockOrAuthScreen = true))
-        // 5-6: Screen Privacy OFF + Always Protect Lock Screen OFF -> allowed everywhere
-        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = false, isLockOrAuthScreen = false))
-        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false, isProtectLockScreenEnabled = false, isLockOrAuthScreen = true))
+        // Issue #37 Option A: Single global Screen Privacy switch
+        assertTrue(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = true))
+        assertFalse(WindowSecurityHelper.shouldProtectWindow(isScreenSecurityEnabled = false))
     }
 }
 

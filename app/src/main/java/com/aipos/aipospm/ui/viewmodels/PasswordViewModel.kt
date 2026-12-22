@@ -65,6 +65,7 @@ data class BackupPayload(
 data class AppSettingsBackup(
     val autoLockTimeout: Int? = null,
     val screenSecurityEnabled: Boolean? = null,
+    // Legacy v1.8.0-beta.1/.2 field kept nullable for backward-compatible Gson backup deserialization
     val protectLockScreenEnabled: Boolean? = null,
     val biometricEnabled: Boolean? = null,
     val passwordSortOption: String? = null,
@@ -685,7 +686,6 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         AppSettingsBackup(
                             autoLockTimeout = masterMgr.getAutoLockTimeout(),
                             screenSecurityEnabled = masterMgr.isScreenSecurityEnabled(),
-                            protectLockScreenEnabled = masterMgr.isProtectLockScreenEnabled(),
                             biometricEnabled = masterMgr.isBiometricEnabled(),
                             passwordSortOption = vaultPrefs.getPasswordSortOption().name,
                             passwordPinFavorites = vaultPrefs.getPasswordPinFavorites(),
@@ -939,7 +939,6 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         masterMgr.setAutoLockTimeout(it)
                     }
                     settings.screenSecurityEnabled?.let { masterMgr.setScreenSecurityEnabled(it) }
-                    settings.protectLockScreenEnabled?.let { masterMgr.setProtectLockScreenEnabled(it) }
                     settings.biometricEnabled?.let { wantBio ->
                         val canBio = BiometricHelper().canAuthenticate(app)
                         masterMgr.setBiometricEnabled(wantBio && canBio)

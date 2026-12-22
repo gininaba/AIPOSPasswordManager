@@ -235,4 +235,22 @@ class AutofillStructureParserTest {
         assertTrue(AutofillStructureParser.isPasswordField(null, numericPinType, "pin_entry", "PIN"))
         assertFalse(AutofillStructureParser.isNonLoginInput(numericPinType, "pin_entry", "PIN"))
     }
+
+    @Test
+    fun buyMeACoffeeHtml_step1AndStep2AttributesAndHeaderSignUpLink_classifyAsLoginNotNewPassword() {
+        // Modeled directly on BuyMeACoffee.html & BMAC2.html (#21):
+        // Header link "Sign up" must NOT falsely trigger new-password / sign-up flow on /login
+        assertFalse(AutofillStructureParser.isNewPasswordPageContextText("Sign up"))
+        assertFalse(AutofillStructureParser.isNewPasswordPageContextText("Welcome back"))
+        assertFalse(AutofillStructureParser.isNewPasswordPageContextText("Continue with email"))
+
+        // Step 1 input: <input type="text" id="user_email" name="email" autocomplete="email" placeholder="Email">
+        assertTrue(AutofillStructureParser.isUsernameField(null, InputType.TYPE_CLASS_TEXT, "user_email", "Email"))
+        assertFalse(AutofillStructureParser.isPasswordField(null, InputType.TYPE_CLASS_TEXT, "user_email", "Email"))
+
+        // Step 2 input: <input type="password" id="password" name="password" autocomplete="current-password" placeholder="Password">
+        assertTrue(AutofillStructureParser.isPasswordHtmlAttributeValue("type", "password"))
+        assertTrue(AutofillStructureParser.isPasswordHtmlAttributeValue("autocomplete", "current-password"))
+        assertFalse(AutofillStructureParser.isNewPasswordField(null, "password", "Password"))
+    }
 }

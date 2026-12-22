@@ -39,8 +39,6 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -148,52 +146,15 @@ fun AuthScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(
+        AdaptiveCenteredBox(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
                 .consumeWindowInsets(padding)
-                .imePadding()
+                .imePadding(),
+            maxWidth = 480.dp,
+            contentAlignment = Alignment.Center
         ) {
-            if (!uiState.isScreenSecurityEnabled) {
-                AssistChip(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        authViewModel.enableScreenSecurityFromLockScreen()
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Screen Privacy enabled")
-                        }
-                    },
-                    label = {
-                        Text(
-                            text = "Screen Privacy Off • Enable",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = "Enable Screen Privacy",
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        labelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        leadingIconContentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 16.dp)
-                )
-            }
-
-            AdaptiveCenteredBox(
-                modifier = Modifier.fillMaxSize(),
-                maxWidth = 480.dp,
-                contentAlignment = Alignment.Center
-            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -426,7 +387,6 @@ fun AuthScreen(
                 )
             }
             }
-        }
         }
     }
 

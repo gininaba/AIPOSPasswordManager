@@ -122,8 +122,8 @@ class VaultPreferencesManager(context: Context) {
          */
         fun resolveAppVersionInfo(
             context: Context,
-            fallbackVersionCode: Int = 23,
-            fallbackVersionName: String = "1.8.0-beta.2"
+            fallbackVersionCode: Int = 24,
+            fallbackVersionName: String = "1.8.0-rc.1"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)

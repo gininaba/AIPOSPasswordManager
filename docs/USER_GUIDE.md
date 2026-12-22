@@ -29,7 +29,7 @@ Welcome to **AIPOS Password Manager**, your offline, highly secure credentials v
 - **Category Folder Badges**: Credential detail views for both Passwords and API Keys prominently display their assigned folder badge with a folder icon beneath the title for instant visual identification.
 - **Custom Icon Selection**: Personalize passwords and API keys with curated Material icons spanning *Developer & Cloud*, *Services & Web*, *Security & Devices*, and *General* categories to easily distinguish services across vault lists, detail views, and home favorites.
 - **2FA TOTP Support**: Add your 2FA secret or scan a QR code using the built-in offline camera scanner. Live 6-digit TOTP codes generate automatically with a countdown timer and auto-clear from the clipboard after **60 seconds**.
-- **Direct Website URL Launch**: Tap the browser launch icon next to any website URL in the credential detail view to navigate directly to login pages in your default web browser.
+- **Direct Website URL Launch (with 45s Autofill Grace Window)**: Tap the browser launch icon (`OpenInNew`) next to any `http://` or `https://` website URL in the credential detail view to open the login page directly in your browser—AIPOS automatically seeds a **45-second** domain-scoped Autofill grace window (for verified browsers only, cleared immediately on screen-off or lock) so you can autofill that entry in 1 tap without unlocking a second time.
 - **Copying Username & Passwords**: Tap the copy icon next to any entry. Credentials copied to the clipboard are flagged sensitive on Android 13+ and auto-clear after **30 seconds** for safety.
 - **Favorite Pinning**: Tap the star icon on any credential card to mark it as a favorite. When "Keep Favorites on Top" is enabled, favorites stay pinned above regular entries.
 - **Soft Deletes & Swipe-to-Delete Safety Toggle**: Delete entries from the detail screen (or enable **Swipe-to-Delete** under **Settings > Security**—disabled by default to prevent accidental deletions).
@@ -146,10 +146,9 @@ AIPOS Password Manager proactively audits your credentials 100% offline to keep 
 
 1. **1-Tap Manual Lock**:
    - Tap the **Lock** icon next to Settings in the top bar of the Home screen to lock your vault immediately at any time.
-2. **Screen Privacy (`FLAG_SECURE`), Always Protect Lock Screen & Overlay Protection**:
-   - Located in **Settings > Security > Screen Privacy** (enabled by default).
-   - Blocks screenshots and screen recordings, renders a **theme-matched privacy card** in Android's Recent Apps overview (true-black `#000000` in Dark mode, clean white `#FFFFFF` in Light mode), hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking.
-   - If you turn **Screen Privacy** off in Settings to allow in-app screenshots, a sub-toggle **"Always Protect Lock Screen"** appears (ON by default) so your lock, setup, and Autofill/Passkey unlock screens stay protected unless you explicitly turn that off as well. When general Screen Privacy is off, a compact **"Screen Privacy Off • Enable"** shield chip appears in the top-right corner of the Lock Screen so you can re-enable protection in 1 tap (one-way only—turning protection off always requires unlocking the vault first).
+2. **Screen Privacy (`FLAG_SECURE`) & Overlay Protection**:
+   - Located in **Settings > Security > Screen Privacy** (enabled globally by default everywhere).
+   - Blocks screenshots and screen recordings across the entire app (including Lock, Setup, and Autofill/Passkey unlock screens), renders a **theme-matched privacy card** in Android's Recent Apps overview (true-black `#000000` in Dark mode, clean white `#FFFFFF` in Light mode), hides non-system overlay windows on Android 12+, and drops obscured touches to defend against tapjacking. Turning it off in Settings allows screenshots globally; turning it back on re-enables protection everywhere.
 3. **Biometric & Auto-Lock Timers**:
    - Configure automatic lock timers (**Immediately**, **1 Minute**, **5 Minutes**, **10 Minutes**, or **Never**).
    - Require `BIOMETRIC_STRONG`, Master Password, or Local Key File on app resume.
@@ -174,7 +173,7 @@ Fill usernames, passwords, 2FA TOTP codes, and WebAuthn Passkeys into mobile app
 2. **Inline Keyboard Suggestions, 2-Step Logins & 6-Box 2FA**:
    - On Android 11+, matching entries appear directly as inline chips in your keyboard (`Gboard`, `Samsung Keyboard`, `SwiftKey`, `HeliBoard`, etc.) across browsers (Chrome, Firefox, Brave, **WebLibre**) and native apps.
    - Tap a suggestion and authenticate with Biometrics, Master Password, or your Local Key File to fill instantly.
-   - **Seamless 2-Step Logins**: A domain-scoped **45-second** grace cache carries your unlocked session smoothly from Step 1 (email/username) to Step 2 (**`Password • <Site>`**) without asking you to unlock twice.
+   - **Seamless 2-Step Logins & Vault-Link Launch Continuity**: A domain-scoped **45-second** grace cache carries your unlocked session smoothly from Step 1 (email/username) to Step 2 (**`Password • <Site>`**) without asking you to unlock twice—and also activates when you tap **Open in Browser** on a saved `http(s)` Website URL inside Password Details (restricted strictly to verified web browsers and wiped immediately on screen-off or lock). On single-page 2-step logins (like `buymeacoffee.com/login`), Step 2 cleanly fills only the password field when your email is already entered.
    - **Direct 2FA / TOTP Fill**: Supports both single-field and **6-box split numeric** TOTP screens (such as `ebay.de`, `paypal.de`, and `posteo.de`), including per-box digit filling on browser-isolated `maxlength="1"` boxes plus 60-second clipboard copy with paste guidance.
    - **Inline Password Generation**: Registration and password-change forms offer a 1-tap **Suggest strong password** chip.
 3. **Native App Autofill Phishing Guard & Trusted Autofill Apps**:

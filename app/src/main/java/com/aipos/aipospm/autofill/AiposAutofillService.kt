@@ -187,11 +187,16 @@ class AiposAutofillService : AutofillService() {
                         maxInlineSlots = maxInlineSlots
                     )
                 } else {
+                    val hasCompletedStep1Session = !keyguardLocked &&
+                        AutofillSessionCache.hasCompletedStep1Fill(
+                            webDomain = parsed.webDomain,
+                            packageName = parsed.packageName
+                        )
                     populateLoginDatasets(
                         responseBuilder = responseBuilder,
                         parsed = parsed,
                         matches = matches,
-                        hasRecentStep1Session = recentEntryId != null,
+                        hasRecentStep1Session = hasCompletedStep1Session,
                         inlineSpecs = inlineSpecs,
                         maxInlineSlots = maxInlineSlots
                     )
@@ -345,11 +350,14 @@ class AiposAutofillService : AutofillService() {
         inlineSpecs: List<android.widget.inline.InlinePresentationSpec>,
         maxInlineSlots: Int
     ) {
-        val loginTargetIds = buildList<AutofillId> {
-            parsed.usernameId?.let { add(it) }
-            parsed.passwordId?.let { add(it) }
-            parsed.confirmPasswordId?.let { add(it) }
-        }
+        val loginTargetIds = resolveLoginDatasetTargetIds(
+            usernameId = parsed.usernameId,
+            passwordId = parsed.passwordId,
+            confirmPasswordId = parsed.confirmPasswordId,
+            focusedId = parsed.focusedId,
+            usernameText = parsed.usernameText,
+            hasCompletedStep1Session = hasRecentStep1Session
+        )
 
         val isTrustedBrowserMissingDomain =
             parsed.webDomain.isNullOrBlank() &&
@@ -454,15 +462,25 @@ class AiposAutofillService : AutofillService() {
                 )
             } else null
 
+            val entryUsernameId = resolveEntryUsernameTargetId(
+                usernameId = parsed.usernameId,
+                passwordId = parsed.passwordId,
+                focusedId = parsed.focusedId,
+                usernameText = parsed.usernameText,
+                entryUsername = match.username,
+                hasCompletedStep1Session = hasRecentStep1Session
+            )
+
             val intentSender = AutofillAuthActivity.createIntentSender(
                 context = this@AiposAutofillService,
                 mode = AutofillAuthActivity.MODE_FILL_ENTRY,
                 entryId = match.id,
-                usernameId = parsed.usernameId,
+                usernameId = entryUsernameId,
                 passwordId = parsed.passwordId,
                 confirmPasswordId = parsed.confirmPasswordId,
                 webDomain = parsed.webDomain,
                 targetPackageName = parsed.packageName,
+                prefillUsername = parsed.usernameText,
                 entryTitle = match.title,
                 entryUsername = match.username,
                 requestCode = match.id
@@ -740,6 +758,59 @@ class AiposAutofillService : AutofillService() {
             }
 
             return !hasMatches || isNewPasswordFlow
+        }
+
+        /**
+         * Resolves which AutofillIds a login Dataset should target.
+         * On 2-step SPAs (e.g., buymeacoffee.com/login Step 2 where #user_email stays in the DOM
+         * already populated while #password is dynamically mounted and focused), omitting the
+         * already-populated usernameId prevents Partition-1 AutofillId collisions in Chromium and
+         * avoids triggering React onChange handlers on #user_email that could reset Step 2 (#21).
+         */
+        internal fun <T : Any> resolveLoginDatasetTargetIds(
+            usernameId: T?,
+            passwordId: T?,
+            confirmPasswordId: T?,
+            focusedId: T?,
+            usernameText: String?,
+            hasCompletedStep1Session: Boolean
+        ): List<T> {
+            val isStep2PasswordFocusWithPopulatedUsername =
+                passwordId != null &&
+                    focusedId != null &&
+                    focusedId == passwordId &&
+                    (!usernameText.isNullOrBlank() || hasCompletedStep1Session)
+            return buildList {
+                if (!isStep2PasswordFocusWithPopulatedUsername) {
+                    usernameId?.let { add(it) }
+                }
+                passwordId?.let { add(it) }
+                confirmPasswordId?.let { add(it) }
+            }
+        }
+
+        /**
+         * Resolves whether an individual [AutofillAuthActivity.MODE_FILL_ENTRY] chip should also
+         * overwrite [usernameId]. On Step 2 password focus, skips re-injecting [usernameId] when
+         * Step 1 already completed or the existing [usernameText] already matches [entryUsername]
+         * (avoiding React onChange resets), while still updating [usernameId] if a multi-account
+         * user explicitly chooses a different account on a pre-filled 1-page login form.
+         */
+        internal fun <T : Any> resolveEntryUsernameTargetId(
+            usernameId: T?,
+            passwordId: T?,
+            focusedId: T?,
+            usernameText: String?,
+            entryUsername: String,
+            hasCompletedStep1Session: Boolean
+        ): T? {
+            if (usernameId == null) return null
+            val isPasswordFocused = passwordId != null && focusedId != null && focusedId == passwordId
+            if (!isPasswordFocused) return usernameId
+            if (hasCompletedStep1Session) return null
+            val alreadyMatchesEntry = !usernameText.isNullOrBlank() &&
+                usernameText.trim().equals(entryUsername.trim(), ignoreCase = true)
+            return if (alreadyMatchesEntry) null else usernameId
         }
 
         /**

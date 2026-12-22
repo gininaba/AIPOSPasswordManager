@@ -1,5 +1,20 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.8.0-rc.1 (Release Candidate 1 — 45s Vault-Link Autofill Grace Window, SPA Step-2 Hardening & Clean Global Screen Privacy)
+
+> **Release Candidate Note:** **Release Candidate 1** for **v1.8.0**, consolidating all features from `v1.8.0-beta.1` and `v1.8.0-beta.2` while adding **#40**, hardening **#21** for React/SPA 2-step logins, and simplifying **Screen Privacy** (**#37** / **#29**) back to a single global switch—with **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MiB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **45-Second Autofill Grace Window for Links Opened from AIPOS (#40):**
+  - Tapping **Open in Browser** (`OpenInNew`) on a saved credential's `http://` or `https://` Website URL inside **Password Details** seeds a 45-second domain-scoped grace window (`AutofillSessionCache`), so tapping the AIPOS inline chip in your browser fills immediately without asking you to unlock a second time.
+  - **Strict Browser-Only Guard:** Vault-link grace sessions are restricted exclusively to verified browsers in `TRUSTED_BROWSER_PACKAGES` visiting the same-site domain (preventing untrusted native apps from spoofing `ViewStructure.setWebDomain()`), pin to the consuming browser without extending the 45-second TTL, skip note-only entries, and wipe immediately on screen-off, device lock, or vault lock.
+- **SPA Step-2 Autofill Dataset Isolation (#21):**
+  - On single-page 2-step login flows (such as `buymeacoffee.com/login`) where `#user_email` stays mounted and populated above the newly revealed `#password` input, Step 2 targets `[passwordId]` cleanly (`Password • <Site>`) without re-injecting `usernameId` when the email already matches or Step 1 already completed—preventing Chromium Partition-1 `AutofillId` collisions and React `onChange` Step-2 resets, while still updating both fields on standard 1-page logins or when choosing a different account.
+- **Clean Global Screen Privacy & Read-Only Lock Screen (#37 / #29):**
+  - Simplified **Screen Privacy** back to **one global switch** under **Settings → Security** (`ON` by default everywhere; removed the extra `"Always Protect Lock Screen"` sub-toggle while preserving full backward compatibility when restoring `v1.8.0-beta.1`/`.2` encrypted v8 backups).
+  - Removed the Lock Screen privacy chip so `AuthScreen` stays uncluttered, non-overlapping, and strictly read-only while locked (matching KeePassDX, Bitwarden, and Aegis).
+
+---
+
 ## What's New in v1.8.0-beta.2 (Beta Pre-Release — Direct KeePass .kdbx & AliasVault Import, Printable PDF Emergency Sheet, Native App Autofill Phishing Guard & UI Polish)
 
 > **Beta Testing Note:** Second beta for **v1.8.0**, resolving community issues **#28** (follow-up), **#30**, **#31**, **#34**, **#36**, and **#37**, plus the **Native App Autofill Phishing Guard**—while maintaining **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
