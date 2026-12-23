@@ -40,6 +40,18 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.8.0-rc.2",
+            minVersionCode = 25,
+            headline = "v1.8.0-rc.2 — Release Candidate 2: GeckoView / WebLibre Hidden Step-1 Password Autofill Fix (#21)",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "GeckoView / WebLibre Hidden Password Fix (#21)",
+                    description = "Detects Mozilla GeckoView's full-viewport defaultDimensions fallback on display:none password inputs (such as buymeacoffee.com/login Step 1) so Step 1 fills only Email, letting Step 2 cleanly offer \"Password • <Site>\" in 1 tap when the password box appears.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.8.0-rc.1",
             minVersionCode = 24,
             headline = "v1.8.0-rc.1 — Release Candidate 1: 45s Vault-Link Autofill Grace Window, SPA Step-2 Hardening & Clean Global Screen Privacy",

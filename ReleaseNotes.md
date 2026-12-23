@@ -1,5 +1,15 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.8.0-rc.2 (Release Candidate 2 — GeckoView / WebLibre Hidden Step-1 Password Autofill Fix)
+
+> **Release Candidate Note:** **Release Candidate 2** for **v1.8.0**, fixing the remaining **GeckoView / WebLibre** Step-1 hidden-password edge case on single-page 2-step logins such as `buymeacoffee.com/login` (**#21**)—with **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MiB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **GeckoView / WebLibre `display:none` Step-1 Password Fix (#21):**
+  - Mozilla GeckoView strips intermediate `<div style="display:none">` wrappers from Android's `AssistStructure` and replaces empty `0×0` `getBoundingClientRect()` bounds on hidden inputs with full-viewport `defaultDimensions` (e.g., `1080 × 2100`), previously causing Step 1 on sites like `buymeacoffee.com/login` to pre-fill and lock the hidden password box before the site cleared and revealed it on Step 2.
+  - `AutofillStructureParser` now detects GeckoView's full-surface `defaultDimensions` placeholder bounds on non-focused password inputs (`height >= 300 && height >= focusedHeight * 4`), filling **only Email** on Step 1 so tapping the newly revealed Password box on Step 2 cleanly triggers Android Partition 2 and offers **`Password • <Site>`** for an instant 1-tap fill inside the 45-second grace window.
+
+---
+
 ## What's New in v1.8.0-rc.1 (Release Candidate 1 — 45s Vault-Link Autofill Grace Window, SPA Step-2 Hardening & Clean Global Screen Privacy)
 
 > **Release Candidate Note:** **Release Candidate 1** for **v1.8.0**, consolidating all features from `v1.8.0-beta.1` and `v1.8.0-beta.2` while adding **#40**, hardening **#21** for React/SPA 2-step logins, and simplifying **Screen Privacy** (**#37** / **#29**) back to a single global switch—with **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MiB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.

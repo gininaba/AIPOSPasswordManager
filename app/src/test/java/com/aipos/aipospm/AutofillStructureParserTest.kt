@@ -253,4 +253,96 @@ class AutofillStructureParserTest {
         assertTrue(AutofillStructureParser.isPasswordHtmlAttributeValue("autocomplete", "current-password"))
         assertFalse(AutofillStructureParser.isNewPasswordField(null, "password", "Password"))
     }
+
+    @Test
+    fun geckoViewDefaultDimensionsFallback_marksDisplayNonePasswordInvisibleOnStep1() {
+        // Live buymeacoffee.com/login Step 1 in WebLibre/GeckoView (#21):
+        // Focused visible #user_email has real CSS bounds (~360x48), while hidden #password inside
+        // <div style="display:none"> reports 0x0 to GeckoView, which substitutes full surface
+        // defaultDimensions (e.g. 1080x2100). Must be flagged as hidden placeholder on Step 1!
+        assertTrue(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = true,
+                isFocused = false,
+                isPassword = true,
+                nodeWidth = 1080,
+                nodeHeight = 2100,
+                focusedWidth = 360,
+                focusedHeight = 48
+            )
+        )
+        // Compact/tablet 1x DPI viewport fallback (720x600 vs 48px email input) -> also detected
+        assertTrue(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = true,
+                isFocused = false,
+                isPassword = true,
+                nodeWidth = 720,
+                nodeHeight = 600,
+                focusedWidth = 340,
+                focusedHeight = 48
+            )
+        )
+
+        // Normal 1-page login in GeckoView (both #user_email and #password ~360x48) -> MUST stay visible!
+        assertFalse(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = true,
+                isFocused = false,
+                isPassword = true,
+                nodeWidth = 360,
+                nodeHeight = 48,
+                focusedWidth = 360,
+                focusedHeight = 48
+            )
+        )
+        // Normal 1-page login in Chromium 3x DPI (both ~1000x144) -> MUST stay visible!
+        assertFalse(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = true,
+                isFocused = false,
+                isPassword = true,
+                nodeWidth = 1000,
+                nodeHeight = 144,
+                focusedWidth = 1000,
+                focusedHeight = 144
+            )
+        )
+        // Step 2 when #password itself is focused -> NEVER hidden!
+        assertFalse(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = true,
+                isFocused = true,
+                isPassword = true,
+                nodeWidth = 1080,
+                nodeHeight = 2100,
+                focusedWidth = 1080,
+                focusedHeight = 2100
+            )
+        )
+        // Both fields reporting identical defaultDimensions (neither has real CSS bounds) -> safe fallback, stay visible
+        assertFalse(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = true,
+                isFocused = false,
+                isPassword = true,
+                nodeWidth = 1080,
+                nodeHeight = 2100,
+                focusedWidth = 1080,
+                focusedHeight = 2100
+            )
+        )
+        // Non-browser native Android apps are unaffected
+        assertFalse(
+            AutofillStructureParser.isOversizedDefaultBoundsPlaceholder(
+                isBrowserContext = false,
+                isFocused = false,
+                isPassword = true,
+                nodeWidth = 1080,
+                nodeHeight = 2100,
+                focusedWidth = 360,
+                focusedHeight = 48
+            )
+        )
+    }
 }

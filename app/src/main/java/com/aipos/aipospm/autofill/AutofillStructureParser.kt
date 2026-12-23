@@ -95,6 +95,8 @@ object AutofillStructureParser {
         val isFocused: Boolean,
         val isVisible: Boolean,
         val hasNonZeroBounds: Boolean,
+        val width: Int = 0,
+        val height: Int = 0,
         val hasCollapsedClippingAncestor: Boolean = false,
         val isPassword: Boolean,
         val isNewPassword: Boolean,
@@ -161,6 +163,8 @@ object AutofillStructureParser {
                                 isFocused = node.isFocused,
                                 isVisible = isEffectivelyVisible || node.isFocused,
                                 hasNonZeroBounds = node.width > 0 && node.height > 0,
+                                width = node.width,
+                                height = node.height,
                                 hasCollapsedClippingAncestor = hasCollapsedClippingAncestor,
                                 isPassword = false,
                                 isNewPassword = false,
@@ -204,6 +208,8 @@ object AutofillStructureParser {
                             // A currently focused node is always interactive even if a buggy ancestor sets aria-hidden
                             isVisible = isEffectivelyVisible || node.isFocused,
                             hasNonZeroBounds = node.width > 0 && node.height > 0,
+                            width = node.width,
+                            height = node.height,
                             hasCollapsedClippingAncestor = hasCollapsedClippingAncestor,
                             isPassword = isPwd,
                             isNewPassword = isNewPwd,
@@ -223,12 +229,23 @@ object AutofillStructureParser {
         }
 
         // If the browser populates real layout bounds (focused input has width/height > 0),
-        // treat zero-sized non-focused inputs and inputs inside zero-height overflow-clipping
-        // wrappers (e.g. SPA slide-down password containers on Step 1) as invisible.
+        // treat zero-sized non-focused inputs, inputs inside zero-height overflow-clipping
+        // wrappers, and GeckoView's full-viewport defaultDimensions fallback for display:none
+        // password inputs (e.g. buymeacoffee.com/login Step 1 in WebLibre) as invisible (#21).
         val focusedRaw = rawCandidates.firstOrNull { it.isFocused }
         val candidates = if (focusedRaw?.hasNonZeroBounds == true) {
             rawCandidates.map { c ->
-                if (!c.isFocused && (!c.hasNonZeroBounds || c.hasCollapsedClippingAncestor)) {
+                val isHiddenByZeroOrClip = !c.isFocused && (!c.hasNonZeroBounds || c.hasCollapsedClippingAncestor)
+                val isHiddenByGeckoDefaultBounds = isOversizedDefaultBoundsPlaceholder(
+                    isBrowserContext = allowWebDomain,
+                    isFocused = c.isFocused,
+                    isPassword = c.isPassword,
+                    nodeWidth = c.width,
+                    nodeHeight = c.height,
+                    focusedWidth = focusedRaw.width,
+                    focusedHeight = focusedRaw.height
+                )
+                if (isHiddenByZeroOrClip || isHiddenByGeckoDefaultBounds) {
                     c.copy(isVisible = false)
                 } else {
                     c
@@ -1345,6 +1362,27 @@ object AutofillStructureParser {
     ): Boolean {
         if (isUsername) return true
         return isEditableText && (hasPasswordOnScreen || isManualRequest)
+    }
+
+    /**
+     * Detects Mozilla GeckoView's `defaultDimensions` fallback for hidden (`display:none`)
+     * `<input type="password">` fields: GeckoView strips `<div>` ancestors from `AssistStructure`
+     * and replaces empty `0x0` `getBoundingClientRect()` bounds with the full browser surface
+     * bounds (e.g. 1080x2100) while visible single-line inputs report real ~48px heights (#21).
+     */
+    internal fun isOversizedDefaultBoundsPlaceholder(
+        isBrowserContext: Boolean,
+        isFocused: Boolean,
+        isPassword: Boolean,
+        nodeWidth: Int,
+        nodeHeight: Int,
+        focusedWidth: Int,
+        focusedHeight: Int
+    ): Boolean {
+        if (!isBrowserContext || isFocused || !isPassword) return false
+        if (focusedWidth <= 0 || focusedHeight <= 0) return false
+        if (nodeWidth <= 0 || nodeHeight <= 0) return false
+        return nodeHeight >= 300 && nodeHeight >= focusedHeight * 4
     }
 
     internal fun isNonLoginInput(
