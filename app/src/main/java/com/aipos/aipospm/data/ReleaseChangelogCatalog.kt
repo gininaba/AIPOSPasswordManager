@@ -40,6 +40,23 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.8.0-rc.3",
+            minVersionCode = 26,
+            headline = "v1.8.0-rc.3 — Release Candidate 3: Portable Encrypted KeePass (.kdbx) & Standard CSV Vault Export (#42)",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Encrypted KeePass Database Export (.kdbx) (#42)",
+                    description = "Export your vault directly to a standard KDBX 4.0 (Argon2id) database with zero plaintext written to disk—preserving nested categories, notes, URLs, 2FA TOTP secrets, and optional API Keys for KeePassDX, KeePassXC, Bitwarden, and Proton Pass.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Standard Unencrypted CSV Export (.csv) (#42)",
+                    description = "Export an RFC 4180 Bitwarden-compatible CSV (directly importable by Bitwarden, KeePass, 1Password, Proton Pass, browsers & AIPOS), gated by owner re-authentication, explicit plaintext warnings, and post-export cleanup reminders.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.8.0-rc.2",
             minVersionCode = 25,
             headline = "v1.8.0-rc.2 — Release Candidate 2: GeckoView / WebLibre Hidden Step-1 Password Autofill Fix (#21)",

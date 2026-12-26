@@ -61,7 +61,8 @@
 
 ## Features
 
-* **Direct KeePass `.kdbx` & AliasVault Import, Printable PDF Backup, 45s Vault-Link Autofill, App Phishing Guard & Passphrase Generator (`v1.8.0-rc.2` Preview)**:
+* **Portable KeePass `.kdbx` & CSV Export, Direct `.kdbx` & AliasVault Import, Printable PDF Backup, 45s Vault-Link Autofill, App Phishing Guard & Passphrase Generator (`v1.8.0-rc.3` Preview)**:
+  * **Portable Encrypted KeePass `.kdbx` & Standard CSV Export**: Export your vault directly to a standard **KDBX 4.0 (Argon2id)** encrypted database (zero plaintext written to flash storage, nested category groups, encrypted passwords & `otpauth://` TOTP secrets, optional `API Keys` group—directly importable by KeePassDX, KeePassXC, Bitwarden, Proton Pass & AIPOS) or an RFC 4180 **Bitwarden-compatible CSV** (gated by Master Password / Biometrics / Local Key File re-auth, explicit plaintext warnings, and post-export deletion reminders).
   * **Direct Encrypted KeePass `.kdbx` Import**: Import KeePass **KDBX 3.1 / 4.0 / 4.1** vaults directly with Master Password and/or optional Key File (`.keyx` / `.key`) via pure-Kotlin **`app.keemobile:kotpass`** (MIT, zero JNI binaries, zero network/storage permissions)—with upfront KDF DoS caps, an XXE-free key-file parser, Recycle Bin skipping, and zero plaintext `.csv` leftovers.
   * **AliasVault Credentials & Passkeys Import**: 100% offline import for AliasVault **`.avux`** archives (credentials, TOTP, hierarchical folders, custom fields, and EC P-256 WebAuthn passkeys), **FIDO CXF `.json`**, and **AliasVault `.csv`** files.
   * **Printable PDF Emergency Backup**: Generate paginated A4 emergency recovery sheets (Passwords, API Keys, Passkey metadata inventory, Notes, 2FA Secrets, and scannable vector 2FA QR codes) offline using Android's built-in `PdfDocument` (**zero new dependencies**), gated by Master Password / Biometrics / Local Key File verification and plaintext warnings.

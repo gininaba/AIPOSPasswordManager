@@ -1,5 +1,20 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.8.0-rc.3 (Release Candidate 3 — Portable Encrypted KeePass `.kdbx` & Standard CSV Vault Export)
+
+> **Release Candidate Note:** **Release Candidate 3** for **v1.8.0**, adding portable **Encrypted KeePass (`.kdbx`)** and **Standard Unencrypted CSV (`.csv`)** vault exports under **Settings → Backup & Restore** (**#42**)—with **zero new dependencies** and **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MiB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Encrypted KeePass Database Export (`.kdbx`) (#42):**
+  - Export your vault directly to a standard **KDBX 4.0 (Argon2id — `16 MiB` memory, `4` iterations, `2` parallelism)** database powered by the already-bundled pure-Kotlin `app.keemobile:kotpass` library, with **zero plaintext written to flash storage**.
+  - Supports both a verified single-entry **"Use Master Password"** option and a confirmed custom export password (`>= 8` characters), keeping password buffers strictly in volatile RAM and zeroing them in `finally`.
+  - Reconstructs nested KeePass group trees from `" / "`-delimited categories, encrypts passwords and `otpauth://totp/...` 2FA secrets inside the inner KDBX cipher stream, and optionally nests API Keys under an **`API Keys`** group (without double-nesting on re-export). Directly importable into **KeePassDX**, **KeePassXC**, **Bitwarden**, **Proton Pass**, **Strongbox**, and **AIPOS** itself.
+- **Standard Unencrypted CSV Export (`.csv`) (#42):**
+  - Export a universal RFC 4180 **Bitwarden-compatible CSV** (`folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`), directly importable into **Bitwarden**, **KeePassXC**, **KeePassDX**, **1Password**, **Proton Pass**, web browsers, and **AIPOS** itself.
+  - Preserves passwords verbatim (including leading/trailing spaces and leading `=`, `+`, `-`, `@` characters), exports 2FA secrets as standard `otpauth://totp/...` URIs, and optionally exports API Keys as login rows.
+  - Gated behind two-stage **owner re-authentication** (Master Password, Biometrics, or Local Key File), an explicit unencrypted plaintext warning, SAF `"wt"` safe truncation writing, and a post-export permanent deletion reminder.
+
+---
+
 ## What's New in v1.8.0-rc.2 (Release Candidate 2 — GeckoView / WebLibre Hidden Step-1 Password Autofill Fix)
 
 > **Release Candidate Note:** **Release Candidate 2** for **v1.8.0**, fixing the remaining **GeckoView / WebLibre** Step-1 hidden-password edge case on single-page 2-step logins such as `buymeacoffee.com/login` (**#21**)—with **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MiB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.

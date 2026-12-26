@@ -109,7 +109,10 @@ object EmergencyPdfPayloadBuilder {
      * Builds a standard `otpauth://totp/` URI for scannable 2FA emergency QR codes.
      */
     fun buildTotpUri(title: String, username: String, base32Secret: String): String? {
-        val cleanSecret = base32Secret.replace(" ", "").trim().uppercase(Locale.ROOT)
+        val trimmed = base32Secret.trim()
+        if (trimmed.isEmpty()) return null
+        if (trimmed.startsWith("otpauth://", ignoreCase = true)) return trimmed
+        val cleanSecret = trimmed.replace(" ", "").uppercase(Locale.ROOT)
         if (cleanSecret.isEmpty()) return null
         val issuer = title.trim().ifBlank { "AIPOS" }
         val account = username.trim().ifBlank { issuer }

@@ -1,11 +1,9 @@
 package com.aipos.aipospm.ui.screens
 
 import android.content.Context
-import android.content.ContextWrapper
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -26,7 +24,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -68,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aipos.aipospm.MainActivity
 import com.aipos.aipospm.autofill.AutofillMatcher
-import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.ClipboardHelper
 import com.aipos.aipospm.security.KeyFileCrypto
 import com.aipos.aipospm.security.MasterPasswordManager
@@ -1223,12 +1219,10 @@ internal fun EmergencyPdfExportDialog(
     onDismiss: () -> Unit,
     onConfirmedForPdfExport: (PdfExportOptions) -> Unit
 ) {
-    val context = LocalContext.current
     val semantic = MaterialTheme.semanticColors
 
     var isVerified by remember { mutableStateOf(false) }
     var verifyPassword by remember { mutableStateOf("") }
-    var verifyPasswordVisible by remember { mutableStateOf(false) }
     var verifyError by remember { mutableStateOf<String?>(null) }
     var isVerifying by remember { mutableStateOf(false) }
 
@@ -1278,82 +1272,29 @@ internal fun EmergencyPdfExportDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!isVerified) {
-                    Text(
-                        text = "Because a printable PDF backup is unencrypted, please confirm you are the vault owner before exporting.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    OutlinedTextField(
-                        value = verifyPassword,
-                        onValueChange = {
+                    OwnerReauthStepContent(
+                        promptText = "Because a printable PDF backup is unencrypted, please confirm you are the vault owner before exporting.",
+                        verifyPassword = verifyPassword,
+                        onPasswordChange = {
                             verifyPassword = it
                             verifyError = null
                         },
-                        label = { Text("Master Password") },
-                        singleLine = true,
-                        enabled = !isVerifying,
-                        modifier = Modifier.fillMaxWidth(),
-                        visualTransformation = if (verifyPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            autoCorrectEnabled = false
-                        ),
-                        trailingIcon = {
-                            IconButton(onClick = { verifyPasswordVisible = !verifyPasswordVisible }) {
-                                Icon(
-                                    imageVector = if (verifyPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = if (verifyPasswordVisible) "Hide password" else "Show password"
-                                )
-                            }
+                        verifyError = verifyError,
+                        isVerifying = isVerifying,
+                        canUseBiometric = canUseBiometric,
+                        isBiometricEnabled = isBiometricEnabled,
+                        isKeyFileEnabled = isKeyFileEnabled,
+                        onBiometricVerified = {
+                            isVerified = true
+                            verifyPassword = ""
+                            verifyError = null
                         },
-                        isError = verifyError != null,
-                        supportingText = verifyError?.let { err ->
-                            { Text(err, color = MaterialTheme.colorScheme.error) }
-                        },
-                        shape = RoundedCornerShape(12.dp)
+                        onBiometricError = { err -> verifyError = err },
+                        onRequestKeyFileAuth = {
+                            MainActivity.setExpectingExternalActivity(true)
+                            keyFileAuthLauncher.launch(arrayOf("*/*"))
+                        }
                     )
-
-                    if (canUseBiometric && isBiometricEnabled) {
-                        val activity = remember(context) { context.findFragmentActivity() }
-                        if (activity != null) {
-                            FilledTonalButton(
-                                onClick = {
-                                    verifyError = null
-                                    BiometricHelper().authenticate(
-                                        activity = activity,
-                                        onSuccess = {
-                                            isVerified = true
-                                            verifyPassword = ""
-                                            verifyError = null
-                                        },
-                                        onError = { err -> verifyError = err }
-                                    )
-                                },
-                                enabled = !isVerifying,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Verify with Biometrics")
-                            }
-                        }
-                    }
-
-                    if (isKeyFileEnabled) {
-                        OutlinedButton(
-                            onClick = {
-                                MainActivity.setExpectingExternalActivity(true)
-                                keyFileAuthLauncher.launch(arrayOf("*/*"))
-                            },
-                            enabled = !isVerifying,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Verify with Local Key File")
-                        }
-                    }
                 } else {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -1494,12 +1435,6 @@ internal fun EmergencyPdfPostExportDialog(
             }
         }
     )
-}
-
-private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
-    is FragmentActivity -> this
-    is ContextWrapper -> baseContext.findFragmentActivity()
-    else -> null
 }
 
 /**

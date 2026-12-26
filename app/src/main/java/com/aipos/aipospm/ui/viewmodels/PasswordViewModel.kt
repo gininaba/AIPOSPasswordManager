@@ -17,10 +17,12 @@ import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.BackupManager
 import com.aipos.aipospm.security.BiometricHelper
 import com.aipos.aipospm.security.CryptoManager
+import com.aipos.aipospm.security.CsvVaultExporter
 import com.aipos.aipospm.security.EmergencyPdfExporter
 import com.aipos.aipospm.security.EncryptedVaultException
 import com.aipos.aipospm.security.KdbxCredentialsRequiredException
 import com.aipos.aipospm.security.KdbxHeaderSafetyValidator
+import com.aipos.aipospm.security.KdbxVaultExporter
 import com.aipos.aipospm.security.KdbxVaultImporter
 import com.aipos.aipospm.security.MasterPasswordManager
 import com.aipos.aipospm.security.PasswordBreachChecker
@@ -29,9 +31,12 @@ import com.aipos.aipospm.security.PdfEmergencySheetData
 import com.aipos.aipospm.security.PdfExportOptions
 import com.aipos.aipospm.security.PdfPasskeySummaryItem
 import com.aipos.aipospm.security.PdfPasswordItem
+import com.aipos.aipospm.security.PortableApiKeyRecord
+import com.aipos.aipospm.security.PortablePasswordRecord
 import com.aipos.aipospm.security.SessionAuditCache
 import com.aipos.aipospm.security.VaultImportBundle
 import com.aipos.aipospm.security.VaultImportParser
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1395,6 +1400,161 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 onSuccess()
             } catch (e: Exception) {
                 onError(e.message ?: "Failed to generate printable PDF backup.")
+            }
+        }
+    }
+
+    private suspend fun collectPortableVaultRecords(
+        includeApiKeys: Boolean
+    ): Pair<List<PortablePasswordRecord>, List<PortableApiKeyRecord>> = withContext(Dispatchers.IO) {
+        val categoriesById = db.categoryDao().getAllCategoriesSync().associateBy { it.id }
+
+        val passwords = passwordDao.getActivePasswordsList()
+            .sortedWith(
+                compareBy<PasswordEntry>(
+                    { categoriesById[it.categoryId]?.name?.lowercase() ?: "\uFFFF" },
+                    { it.title.lowercase() }
+                )
+            )
+            .map { entry ->
+                val pw = cryptoManager.decrypt(entry.encryptedPassword, entry.iv)
+                val notes = cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                val totp = if (!entry.encryptedTotpSecret.isNullOrBlank() && !entry.totpIv.isNullOrBlank()) {
+                    cryptoManager.decrypt(entry.encryptedTotpSecret, entry.totpIv)
+                } else {
+                    null
+                }
+                PortablePasswordRecord(
+                    title = entry.title,
+                    categoryName = entry.categoryId?.let { categoriesById[it]?.name },
+                    username = entry.username,
+                    password = pw,
+                    url = entry.url,
+                    notes = notes,
+                    isFavorite = entry.isFavorite,
+                    totpSecret = totp
+                )
+            }
+
+        val apiKeys = if (includeApiKeys) {
+            db.apiKeyDao().getActiveApiKeysList()
+                .sortedWith(
+                    compareBy<ApiKeyEntry>(
+                        { categoriesById[it.categoryId]?.name?.lowercase() ?: "\uFFFF" },
+                        { it.serviceName.lowercase() }
+                    )
+                )
+                .map { entry ->
+                    val secretKey = cryptoManager.decrypt(entry.encryptedApiKey, entry.iv)
+                    val notes = cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                    PortableApiKeyRecord(
+                        title = entry.serviceName,
+                        categoryName = entry.categoryId?.let { categoriesById[it]?.name },
+                        apiKey = secretKey,
+                        notes = notes,
+                        isFavorite = entry.isFavorite
+                    )
+                }
+        } else {
+            emptyList()
+        }
+
+        passwords to apiKeys
+    }
+
+    /**
+     * Exports active vault credentials (and optional API keys) into a portable encrypted
+     * KeePass 4.0 (`.kdbx`, Argon2id) database written via SAF truncation mode (#42).
+     * Always zeroes [passwordChars] before returning.
+     */
+    fun exportVaultAsKdbx(
+        uri: Uri,
+        passwordChars: CharArray,
+        includeApiKeys: Boolean,
+        onSuccess: (exportedCount: Int) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val (passwords, apiKeys) = collectPortableVaultRecords(includeApiKeys = includeApiKeys)
+                if (passwords.isEmpty() && apiKeys.isEmpty()) {
+                    throw IllegalArgumentException("Your vault has no entries to export.")
+                }
+
+                val (kdbxBytes, exportedCount) = withContext(Dispatchers.Default) {
+                    val buffer = ByteArrayOutputStream()
+                    val count = KdbxVaultExporter.export(
+                        passwords = passwords,
+                        apiKeys = apiKeys,
+                        passwordChars = passwordChars,
+                        outputStream = buffer
+                    ).getOrThrow()
+                    buffer.toByteArray() to count
+                }
+
+                withContext(Dispatchers.IO) {
+                    val contentResolver = getApplication<Application>().contentResolver
+                    val outStream = try {
+                        contentResolver.openOutputStream(uri, "wt")
+                    } catch (_: Exception) {
+                        contentResolver.openOutputStream(uri)
+                    } ?: throw IllegalStateException("Could not open destination file for KeePass export.")
+                    outStream.use { stream ->
+                        stream.write(kdbxBytes)
+                        stream.flush()
+                    }
+                }
+                onSuccess(exportedCount)
+            } catch (e: Exception) {
+                onError(e.message ?: "Failed to export KeePass (.kdbx) database.")
+            } finally {
+                passwordChars.fill('\u0000')
+            }
+        }
+    }
+
+    /**
+     * Exports active vault credentials (and optional API keys) into an unencrypted RFC 4180
+     * Bitwarden-compatible CSV file written via SAF truncation mode (#42).
+     */
+    fun exportVaultAsCsv(
+        uri: Uri,
+        includeApiKeys: Boolean,
+        onSuccess: (exportedCount: Int) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                val (passwords, apiKeys) = collectPortableVaultRecords(includeApiKeys = includeApiKeys)
+                val totalCount = passwords.size + apiKeys.size
+                if (totalCount == 0) {
+                    throw IllegalArgumentException("Your vault has no entries to export.")
+                }
+
+                val csvContent = withContext(Dispatchers.Default) {
+                    CsvVaultExporter.exportToString(
+                        passwords = passwords,
+                        apiKeys = apiKeys
+                    )
+                }
+
+                withContext(Dispatchers.IO) {
+                    val contentResolver = getApplication<Application>().contentResolver
+                    val outStream = try {
+                        contentResolver.openOutputStream(uri, "wt")
+                    } catch (_: Exception) {
+                        contentResolver.openOutputStream(uri)
+                    } ?: throw IllegalStateException("Could not open destination file for CSV export.")
+                    outStream.use { stream ->
+                        OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->
+                            writer.write(csvContent)
+                            writer.flush()
+                        }
+                    }
+                }
+                onSuccess(totalCount)
+            } catch (e: Exception) {
+                onError(e.message ?: "Failed to export CSV file.")
             }
         }
     }

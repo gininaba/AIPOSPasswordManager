@@ -324,7 +324,7 @@ class AutofillSessionAndSettingsBackupTest {
         assertFalse(VaultPreferencesManager.shouldShowWhatsNew(lastSeenVersionCode = -1, currentVersionCode = 0))
 
         val latest = ReleaseChangelogCatalog.latestRelease()
-        assertEquals("1.8.0-rc.2", latest.versionName)
+        assertEquals("1.8.0-rc.3", latest.versionName)
         assertTrue(latest.highlights.isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.historicalReleases().isNotEmpty())
         assertTrue(ReleaseChangelogCatalog.GITHUB_RELEASES_URL.startsWith("https://github.com/"))

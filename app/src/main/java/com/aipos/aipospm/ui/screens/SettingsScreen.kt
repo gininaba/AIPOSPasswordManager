@@ -231,6 +231,33 @@ fun SettingsScreen(
     var isPdfExportInProgress by remember { mutableStateOf(false) }
     var showPdfPostExportDialog by remember { mutableStateOf(false) }
 
+    // Portable KeePass (.kdbx) & CSV (.csv) Export states (#42 — volatile RAM only)
+    var showKdbxExportDialog by remember { mutableStateOf(false) }
+    var pendingKdbxExportPasswordChars by remember { mutableStateOf<CharArray?>(null) }
+    var pendingKdbxIncludeApiKeys by remember { mutableStateOf(true) }
+    var isKdbxExportInProgress by remember { mutableStateOf(false) }
+
+    var showCsvExportDialog by remember { mutableStateOf(false) }
+    var pendingCsvIncludeApiKeys by remember { mutableStateOf(true) }
+    var isCsvExportInProgress by remember { mutableStateOf(false) }
+    var csvPostExportCount by remember { mutableStateOf<Int?>(null) }
+
+    LaunchedEffect(authState.isAuthenticated) {
+        if (!authState.isAuthenticated) {
+            pendingKdbxExportPasswordChars?.fill('\u0000')
+            pendingKdbxExportPasswordChars = null
+            pendingExportPassword = ""
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingKdbxExportPasswordChars?.fill('\u0000')
+            pendingKdbxExportPasswordChars = null
+            pendingExportPassword = ""
+        }
+    }
+
     // Direct KeePass .kdbx import states (#30)
     var pendingKdbxUri by remember { mutableStateOf<Uri?>(null) }
     var pendingKdbxFileName by remember { mutableStateOf<String?>(null) }
@@ -312,6 +339,63 @@ fun SettingsScreen(
                     isPdfExportInProgress = false
                     scope.launch {
                         snackbarHostState.showSnackbar("PDF export failed: $err")
+                    }
+                }
+            )
+        }
+    }
+
+    val kdbxExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val pwdChars = pendingKdbxExportPasswordChars
+        pendingKdbxExportPasswordChars = null
+        if (uri != null && pwdChars != null && authState.isAuthenticated) {
+            isKdbxExportInProgress = true
+            passwordViewModel.exportVaultAsKdbx(
+                uri = uri,
+                passwordChars = pwdChars,
+                includeApiKeys = pendingKdbxIncludeApiKeys,
+                onSuccess = { exportedCount ->
+                    isKdbxExportInProgress = false
+                    val label = if (exportedCount == 1) "entry" else "entries"
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Exported $exportedCount $label to encrypted KeePass (.kdbx)")
+                    }
+                },
+                onError = { err ->
+                    isKdbxExportInProgress = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("KeePass export failed: $err")
+                    }
+                }
+            )
+        } else {
+            pwdChars?.fill('\u0000')
+            if (uri != null && pwdChars == null && authState.isAuthenticated) {
+                scope.launch {
+                    snackbarHostState.showSnackbar("KeePass export was interrupted — please try again.")
+                }
+            }
+        }
+    }
+
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null && authState.isAuthenticated) {
+            isCsvExportInProgress = true
+            passwordViewModel.exportVaultAsCsv(
+                uri = uri,
+                includeApiKeys = pendingCsvIncludeApiKeys,
+                onSuccess = { exportedCount ->
+                    isCsvExportInProgress = false
+                    csvPostExportCount = exportedCount
+                },
+                onError = { err ->
+                    isCsvExportInProgress = false
+                    scope.launch {
+                        snackbarHostState.showSnackbar("CSV export failed: $err")
                     }
                 }
             )
@@ -517,6 +601,50 @@ fun SettingsScreen(
     if (showPdfPostExportDialog) {
         EmergencyPdfPostExportDialog(
             onDismiss = { showPdfPostExportDialog = false }
+        )
+    }
+
+    if (showKdbxExportDialog) {
+        KdbxExportDialog(
+            authViewModel = authViewModel,
+            isExporting = isKdbxExportInProgress,
+            onDismiss = { showKdbxExportDialog = false },
+            onConfirmedForKdbxExport = { passwordChars, includeApiKeys ->
+                pendingKdbxExportPasswordChars?.fill('\u0000')
+                pendingKdbxExportPasswordChars = passwordChars
+                pendingKdbxIncludeApiKeys = includeApiKeys
+                showKdbxExportDialog = false
+                val dateSuffix = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                    .format(java.util.Date())
+                MainActivity.setExpectingExternalActivity(true)
+                kdbxExportLauncher.launch("aipos_export_$dateSuffix.kdbx")
+            }
+        )
+    }
+
+    if (showCsvExportDialog) {
+        CsvExportDialog(
+            authViewModel = authViewModel,
+            canUseBiometric = canUseBiometric,
+            isBiometricEnabled = isBiometricEnabled,
+            isKeyFileEnabled = authState.isKeyFileEnabled,
+            isExporting = isCsvExportInProgress,
+            onDismiss = { showCsvExportDialog = false },
+            onConfirmedForCsvExport = { includeApiKeys ->
+                pendingCsvIncludeApiKeys = includeApiKeys
+                showCsvExportDialog = false
+                val dateSuffix = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US)
+                    .format(java.util.Date())
+                MainActivity.setExpectingExternalActivity(true)
+                csvExportLauncher.launch("aipos_export_$dateSuffix.csv")
+            }
+        )
+    }
+
+    csvPostExportCount?.let { count ->
+        CsvPostExportDialog(
+            exportedCount = count,
+            onDismiss = { csvPostExportCount = null }
         )
     }
 
@@ -1208,6 +1336,57 @@ fun SettingsScreen(
 
                     SettingsGroupDivider()
 
+                    val isAnyExportInProgress = isBackupInProgress ||
+                        isPdfExportInProgress ||
+                        isKdbxExportInProgress ||
+                        isCsvExportInProgress
+
+                    SettingsNavigationRow(
+                        title = "Export KeePass Database (.kdbx)",
+                        subtitle = if (isKdbxExportInProgress) {
+                            "Encrypting KDBX 4.0 database offline..."
+                        } else {
+                            "Encrypted export for KeePassDX, KeePassXC, Bitwarden & more"
+                        },
+                        onClick = {
+                            if (!isAnyExportInProgress) {
+                                showKdbxExportDialog = true
+                            }
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    SettingsNavigationRow(
+                        title = "Export Unencrypted CSV (.csv)",
+                        subtitle = if (isCsvExportInProgress) {
+                            "Exporting unencrypted CSV file..."
+                        } else {
+                            "Plaintext CSV compatible with Bitwarden, KeePass, 1Password & browsers"
+                        },
+                        onClick = {
+                            if (!isAnyExportInProgress) {
+                                showCsvExportDialog = true
+                            }
+                        },
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
                     SettingsNavigationRow(
                         title = "Printable PDF Emergency Sheet",
                         subtitle = if (isPdfExportInProgress) {
@@ -1216,7 +1395,7 @@ fun SettingsScreen(
                             "Export a print-ready paper backup with optional 2FA QR codes (unencrypted)"
                         },
                         onClick = {
-                            if (!isPdfExportInProgress && !isBackupInProgress) {
+                            if (!isAnyExportInProgress) {
                                 showPdfExportDialog = true
                             }
                         },
