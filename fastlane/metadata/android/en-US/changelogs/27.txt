@@ -1,0 +1,7 @@
+v1.8.0 Stable:
+- Direct KeePass (.kdbx) import & encrypted KDBX 4.0 / standard CSV vault exports
+- AliasVault (.avux / CXF / CSV) credentials & passkeys import
+- Printable A4 PDF emergency sheet with scannable 2FA QR codes
+- Password & EFF Passphrase generator (up to 100 chars / 26 words, exclusions & live editing)
+- Full-screen encrypted Notes editor, 45s Vault-Link Autofill grace window, Native App Phishing Guard & SPA/GeckoView 2-step Autofill fixes
+

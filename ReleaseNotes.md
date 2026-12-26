@@ -1,5 +1,30 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.8.0 (Stable Release — KeePass `.kdbx` Import & Export, CSV Export, AliasVault, Printable PDF Backup, Passphrase Generator, Full-Screen Notes & Autofill Hardening)
+
+> **Release Summary:** **v1.8.0** is a major stable release consolidating every feature, security guardrail, and community fix from `v1.8.0-beta.1` through `v1.8.0-rc.3`—covering Issues **#21**, **#27**, **#28**, **#29**, **#30**, **#31**, **#34**, **#36**, **#37**, **#40**, and **#42**—while preserving **zero `INTERNET`, `BLUETOOTH`, or external storage permissions** (`3.14 MiB` R8-optimized release APK) and seamless Room v8 upgrade compatibility from `v1.7.0`. Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Portable Vault Exports — Encrypted KeePass `.kdbx` & Standard CSV (#42):**
+  - **Export KeePass Database (`.kdbx`):** Exports Passwords, nested `" / "` categories, URLs, Notes, 2FA TOTP secrets (`otpauth://totp/...`), and optional API Keys (`API Keys` group) directly into a standard **KDBX 4.0 (Argon2id — `16 MiB`, `4` iterations, `2` parallelism)** database with zero plaintext written to flash storage—supporting verified single-entry **"Use Master Password"** or custom password (`>= 8` chars) and zeroing password buffers in `finally`. Compatible with KeePassDX, KeePassXC, Bitwarden, Proton Pass, Strongbox, and AIPOS.
+  - **Export Unencrypted CSV (`.csv`):** Exports a universal RFC 4180 Bitwarden-compatible CSV preserving passwords verbatim (including whitespace and leading `=`, `+`, `-`, `@`), gated behind owner re-authentication (Master Password, Biometrics, or Local Key File), an explicit plaintext warning, SAF `"wt"` writing, and a post-export deletion reminder.
+- **Direct Encrypted KeePass `.kdbx` & AliasVault Import (#30, #34):**
+  - Import encrypted KeePass **KDBX 3.1 / 4.0 / 4.1** vaults offline (Master Password and/or `.keyx`/`.key` Key File) via pure-Kotlin **`app.keemobile:kotpass:0.13.0`** (MIT, zero JNI binaries, zero added permissions) with upfront TLV KDF DoS caps, an XXE-free key-file parser, and Recycle Bin skipping.
+  - Import **AliasVault** `.avux` archives (32 MiB zip-bomb guard, folders, TOTP, custom fields, and EC P-256 WebAuthn passkeys), FIDO CXF `.json`, and `.csv` exports 100% offline.
+- **Printable PDF Emergency Backup Sheet (#31):**
+  - Generate paginated A4 emergency recovery PDFs offline via Android's built-in `PdfDocument` and vector ZXing 2FA QR codes (**zero new dependencies**), gated by owner re-authentication, section opt-in toggles, and plaintext cleanup reminders.
+- **Advanced Password & EFF Passphrase Generator (#27, #36):**
+  - Generate passwords up to **100 characters** or **3–26 word passphrases** powered by the bundled offline **EFF Large Wordlist** (`7,776` words, CC-BY-3.0), with character exclusions, custom separators & grouping (including **`None`**), live manual editing (up to `512` chars) with word-by-word dictionary verification and bit-level entropy, direct launch from Add/Edit Password, and persisted non-secret preferences.
+- **Full-Screen Encrypted Notes & Direct Edit (#28):**
+  - Expand or directly edit AES-256-GCM encrypted notes full-screen right from Detail views (`[Edit] [Expand] [Copy]`) or Add/Edit forms, with edge-to-edge themed bars, monospace mode, incognito keyboard, `FLAG_SECURE` inheritance, and 30s auto-clear Copy.
+- **45s Vault-Link Autofill Grace Window, Native App Phishing Guard & SPA/GeckoView Fixes (#21, #40):**
+  - Opening a saved `http(s)` website link from Password Details seeds a 45-second domain-scoped grace window restricted strictly to verified browsers (`TRUSTED_BROWSER_PACKAGES`) and wiped immediately on screen-off or lock.
+  - Automatic 1-tap inline credential chips are restricted to Verified Matches (`webDomain`, `androidapp://`, or explicitly linked native apps), prompting **Verify Native App** (**Trust & Link App** / **Fill Once** / **Cancel**) for heuristic native app matches—manageable in **Settings → Security → Trusted Autofill Apps** and backed up in encrypted v8 backups.
+  - Detects CSS/Tailwind-collapsed and GeckoView `defaultDimensions` hidden `display:none` Step-1 password inputs (`buymeacoffee.com/login` in WebLibre/Chromium) and isolates SPA Step-2 password datasets (`Password • <Site>`), plus fixes Android `InputType` class-mask collisions on Contacts/URL fields.
+- **Clean Global Screen Privacy & Read-Only Lock Screen (#37 / #29):**
+  - Keeps **Screen Privacy (`FLAG_SECURE`)** as one global switch in **Settings → Security** (`ON` by default everywhere) with a clean, strictly read-only Lock Screen (`AuthScreen`).
+
+---
+
 ## What's New in v1.8.0-rc.3 (Release Candidate 3 — Portable Encrypted KeePass `.kdbx` & Standard CSV Vault Export)
 
 > **Release Candidate Note:** **Release Candidate 3** for **v1.8.0**, adding portable **Encrypted KeePass (`.kdbx`)** and **Standard Unencrypted CSV (`.csv`)** vault exports under **Settings → Backup & Restore** (**#42**)—with **zero new dependencies** and **zero `INTERNET`, `BLUETOOTH`, or storage permissions** (**3.1 MiB** release APK). Export an encrypted backup from **Settings → Backup & Restore** before upgrading.

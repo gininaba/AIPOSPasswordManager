@@ -23,16 +23,17 @@ AIPOSPasswordManager/
 │   │   │   │   ├── data/             # Room DB (v8), Entities, DAOs, Migrations 1→8, CategoryPresets, VaultPreferencesManager
 │   │   │   │   ├── navigation/       # NavGraph, Routes & opaque shared-axis transitions
 │   │   │   │   ├── passkey/          # AiposCredentialProviderService, PasskeyAuthActivity, WebAuthnCrypto (API 34+)
-│   │   │   │   ├── security/         # CryptoManager, MasterPasswordManager, KeyFileCrypto, SessionAuditCache, WindowSecurityHelper, BackupManager, BreachChecker, Clipboard, TOTP, QR
+│   │   │   │   ├── security/         # CryptoManager, MasterPasswordManager, KeyFileCrypto, SessionAuditCache, WindowSecurityHelper, BackupManager, Kdbx/AliasVault/Bitwarden/CSV Importers, Kdbx/CSV/PDF Exporters, PasswordGeneratorEngine, BreachChecker, Clipboard, TOTP, QR
 │   │   │   │   ├── ui/
-│   │   │   │   │   ├── components/   # IconPicker, SortBottomSheet, WhatsNewBottomSheet, SetBackupPasswordDialog, SettingsSecurityDialogs, etc.
-│   │   │   │   │   ├── screens/      # Home, PasswordList, ApiKeyList, Passkeys, CategoryManager, Trash, Settings, Auth, Setup, Generator
+│   │   │   │   │   ├── components/   # IconPicker, SortBottomSheet, WhatsNewBottomSheet, FullScreenNotesDialog, etc.
+│   │   │   │   │   ├── screens/      # Home, PasswordList, ApiKeyList, Passkeys, CategoryManager, Trash, Settings, SettingsSecurityDialogs, SettingsExportDialogs, Auth, Setup, Generator
 │   │   │   │   │   ├── theme/        # Material 3 / Material You Color, Theme & Typography tokens
 │   │   │   │   │   └── viewmodels/   # PasswordViewModel, ApiKeyViewModel, PasskeyViewModel, CategoryViewModel, AuthViewModel, GeneratorViewModel
 │   │   │   │   └── MainActivity.kt   # Entry Point, WindowSecurityHelper, Biometric/KeyFile Host & Cache Flusher
+│   │   │   ├── assets/               # eff_large_wordlist.txt (7,776-word offline EFF Passphrase wordlist, CC-BY-3.0)
 │   │   │   ├── res/                  # Material 3 Themes (day + night true-black), Icons, Strings, Autofill/Passkey XML
 │   │   │   └── AndroidManifest.xml   # 100% Offline Manifest (Zero INTERNET, BLUETOOTH, or Storage permissions)
-│   │   └── test/                     # 27 JVM Unit Test Suites (166+ tests)
+│   │   └── test/                     # 32 JVM Unit Test Suites (203 tests)
 │   ├── proguard-rules.pro            # R8 rules (-dontobfuscate + explicit Gson @SerializedName/-keep rules)
 │   └── build.gradle.kts              # App Build Configuration
 ├── docs/                             # Full Documentation Suite
@@ -52,7 +53,9 @@ Run all JVM unit tests and Android Lint:
 ```
 
 Key unit test suites in `app/src/test/java/com/aipos/aipospm/`:
-- `AutofillStructureParserTest`, `AutofillMatcherTest`, `AutofillAndDragFixesTest`, `AutofillSessionAndSettingsBackupTest`, `PendingAutofillSaveStoreTest`: Autofill form parsing (including 2-step logins & GeckoView 6-box split TOTP), domain matching, 45s grace cache, self-package exclusion, Save Prompt Exceptions validation, and v8 settings backup.
+- `AutofillStructureParserTest`, `AutofillMatcherTest`, `AutofillAndDragFixesTest`, `AutofillSessionAndSettingsBackupTest`, `PendingAutofillSaveStoreTest`: Autofill form parsing (including 2-step SPA / GeckoView `defaultDimensions` logins & 6-box split TOTP), `MatchTrustLevel` phishing guard, 45s Vault-Link & Step-2 grace cache, self-package exclusion, Save Prompt Exceptions validation, and v8 settings backup.
+- `KdbxVaultImporterTest`, `VaultExportTest`, `AliasVaultImporterTest`, `EmergencyPdfAndTrustGuardTest`: Direct KeePass 3.1/4.x `.kdbx` import & KDF header DoS validator, KDBX 4.0 & RFC 4180 CSV lossless round-trip exports, AliasVault `.avux`/CXF/CSV + EC P-256 passkey import, and Printable PDF emergency sheet filtering.
+- `PasswordGeneratorEngineTest`: Password (up to 100 chars) & EFF Passphrase (3–26 words) generation, exclusions, separators (`None`..custom), bit-level entropy, and offline dictionary verification.
 - `KeyFileCryptoTest`: Raw-byte streaming SHA-256 hashing, 86-char Base64url 512-bit generator, and non-lockout `Verify Key File` diagnostics (valid, BOM/newline drift, wrong file, empty).
 - `StableSecurityHardeningTest`, `SecurityHardeningTest`, `SecurityAndBugFixesTest`: 210k PBKDF2 auto-upgrade, persisted brute-force lockout, `SessionAuditCache` zero-plaintext HMAC behavior, encrypted notes, and byte-level breach checking.
 - `WebAuthnPasskeyTest`: Offline ES256 (P-256) keypair generation, CBOR/COSE encoding, attestation/assertion signing, and `rpId` checks.
@@ -74,7 +77,7 @@ Key unit test suites in `app/src/test/java/com/aipos/aipospm/`:
 
 Output locations:
 - Debug APK: `app/build/outputs/apk/debug/app-debug.apk`
-- Release APK: `app/build/outputs/apk/release/app-release-unsigned.apk` (~2.8 MB)
+- Release APK: `app/build/outputs/apk/release/app-release-unsigned.apk` (~3.14 MiB)
 
 ### 3.3 Release Verification Checklist
 Before tagging any release or pre-release:

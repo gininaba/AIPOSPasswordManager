@@ -40,6 +40,43 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.8.0",
+            minVersionCode = 27,
+            headline = "v1.8.0 Stable — KeePass (.kdbx) Import & Export, CSV Export, AliasVault, Printable PDF Backup, Passphrase Generator & Autofill Hardening",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Portable Encrypted KeePass (.kdbx) & CSV Vault Export (#42)",
+                    description = "Export your vault directly to a standard KDBX 4.0 (Argon2id) database with zero plaintext written to disk—or to an owner-verified RFC 4180 Bitwarden-compatible CSV with explicit plaintext warnings and cleanup reminders.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Direct Encrypted KeePass (.kdbx) & AliasVault Import (#30, #34)",
+                    description = "Import encrypted KeePass 3.1 / 4.x databases (Master Password and/or Key File, with upfront KDF DoS guards) and AliasVault (.avux credentials & EC P-256 passkeys, CXF JSON, CSV) 100% offline.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Printable PDF Emergency Backup Sheet (#31)",
+                    description = "Generate paginated A4 emergency recovery PDFs offline (with optional scannable 2FA QR codes) using Android's built-in PdfDocument, gated by owner re-authentication.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Advanced Password & EFF Passphrase Generator (#27, #36)",
+                    description = "Generate passwords up to 100 chars or 3–26 word passphrases using the bundled offline EFF wordlist, with exclusions, separators/grouping (including None), live manual editing with dictionary checks, and persisted preferences.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
+                ReleaseHighlight(
+                    title = "Full-Screen Encrypted Notes & Direct Edit (#28)",
+                    description = "Expand or directly edit AES-256-GCM encrypted notes full-screen right from Detail views ([Edit] [Expand] [Copy]) with themed edge-to-edge bars, monospace mode, incognito keyboard, and 30s auto-clear Copy.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
+                ReleaseHighlight(
+                    title = "45s Vault-Link Autofill, Native App Phishing Guard & SPA Fixes (#21, #40)",
+                    description = "Opening a saved website from Password Details seeds a 45-second trusted-browser Autofill grace window; unlinked native apps require explicit Verify Native App confirmation; and single-page 2-step logins (including GeckoView/WebLibre) cleanly isolate Step 1 & Step 2.",
+                    icon = ReleaseHighlightIcon.AUTOFILL
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.8.0-rc.3",
             minVersionCode = 26,
             headline = "v1.8.0-rc.3 — Release Candidate 3: Portable Encrypted KeePass (.kdbx) & Standard CSV Vault Export (#42)",

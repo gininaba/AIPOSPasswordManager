@@ -35,7 +35,7 @@
   <p>
     <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Version" /></a>
     <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-SDK%2036%2F37-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android SDK" /></a>
-    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.7.0"><img src="https://img.shields.io/badge/Stable-v1.7.0-blue?style=flat-square" alt="Latest Stable Release" /></a>
+    <a href="https://github.com/gininaba/AIPOSPasswordManager/releases/tag/v1.8.0"><img src="https://img.shields.io/badge/Stable-v1.8.0-blue?style=flat-square" alt="Latest Stable Release" /></a>
     <a href="https://f-droid.org/packages/com.aipos.aipospm/"><img src="https://img.shields.io/f-droid/v/com.aipos.aipospm?style=flat-square&logo=f-droid&logoColor=white" alt="F-Droid" /></a>
     <a href="https://github.com/gininaba/AIPOSPasswordManager"><img src="https://img.shields.io/badge/Network-100%25%20Offline-success?style=flat-square" alt="100% Offline" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-orange?style=flat-square" alt="License" /></a>
@@ -61,7 +61,7 @@
 
 ## Features
 
-* **Portable KeePass `.kdbx` & CSV Export, Direct `.kdbx` & AliasVault Import, Printable PDF Backup, 45s Vault-Link Autofill, App Phishing Guard & Passphrase Generator (`v1.8.0-rc.3` Preview)**:
+* **Portable KeePass `.kdbx` & CSV Export, Direct `.kdbx` & AliasVault Import, Printable PDF Backup, 45s Vault-Link Autofill, App Phishing Guard & Passphrase Generator (v1.8.0 Stable)**:
   * **Portable Encrypted KeePass `.kdbx` & Standard CSV Export**: Export your vault directly to a standard **KDBX 4.0 (Argon2id)** encrypted database (zero plaintext written to flash storage, nested category groups, encrypted passwords & `otpauth://` TOTP secrets, optional `API Keys` group—directly importable by KeePassDX, KeePassXC, Bitwarden, Proton Pass & AIPOS) or an RFC 4180 **Bitwarden-compatible CSV** (gated by Master Password / Biometrics / Local Key File re-auth, explicit plaintext warnings, and post-export deletion reminders).
   * **Direct Encrypted KeePass `.kdbx` Import**: Import KeePass **KDBX 3.1 / 4.0 / 4.1** vaults directly with Master Password and/or optional Key File (`.keyx` / `.key`) via pure-Kotlin **`app.keemobile:kotpass`** (MIT, zero JNI binaries, zero network/storage permissions)—with upfront KDF DoS caps, an XXE-free key-file parser, Recycle Bin skipping, and zero plaintext `.csv` leftovers.
   * **AliasVault Credentials & Passkeys Import**: 100% offline import for AliasVault **`.avux`** archives (credentials, TOTP, hierarchical folders, custom fields, and EC P-256 WebAuthn passkeys), **FIDO CXF `.json`**, and **AliasVault `.csv`** files.
@@ -255,8 +255,8 @@ graph TB
 * **Security & Preferences**: Jetpack Security Crypto (`EncryptedSharedPreferences`)
 * **Biometrics**: AndroidX Biometric API (`BIOMETRIC_STRONG`)
 * **Camera & QR Processing**: CameraX and ZXing (100% offline image analysis)
-* **KeePass Importer**: `app.keemobile:kotpass` 0.13.0 (MIT, pure Kotlin/JVM — zero native JNI binaries or extra permissions) + Android core library desugaring (`desugar_jdk_libs` 2.1.5)
-* **Build Optimization**: R8 shrinking & bytecode optimization (`-dontobfuscate` for FOSS stack readability), resource shrinking, and ART Baseline Profiles (**3.1 MiB** release APK in `v1.8.0-rc.2`, **2.8 MB** in `v1.7.0`)
+* **KeePass Import & Export**: `app.keemobile:kotpass` 0.13.0 (MIT, pure Kotlin/JVM — zero native JNI binaries or extra permissions) + Android core library desugaring (`desugar_jdk_libs` 2.1.5)
+* **Build Optimization**: R8 shrinking & bytecode optimization (`-dontobfuscate` for FOSS stack readability), resource shrinking, and ART Baseline Profiles (**3.14 MiB** release APK in `v1.8.0`, **2.8 MB** in `v1.7.0`)
 * **Serialization**: Gson 2.11.x
 
 ---
