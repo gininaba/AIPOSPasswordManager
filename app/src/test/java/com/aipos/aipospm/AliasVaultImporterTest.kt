@@ -1,5 +1,6 @@
 package com.aipos.aipospm
 
+import com.aipos.aipospm.data.CustomFieldType
 import com.aipos.aipospm.passkey.WebAuthnCrypto
 import com.aipos.aipospm.security.AliasVaultImporter
 import com.aipos.aipospm.security.EncryptedVaultException
@@ -138,12 +139,15 @@ class AliasVaultImporterTest {
         val entry = bundle.entries[0]
         assertEquals("Example Cloud", entry.title)
         assertEquals("alice", entry.username)
+        assertEquals("alice@alias.example", entry.email)
         assertEquals("Str0ngPass!", entry.password)
         assertEquals("Personal / Cloud", entry.categoryName)
         assertEquals("JBSWY3DPEHPK3PXP", entry.totpSecret)
-        assertTrue(entry.notes.contains("Main cloud account"))
-        assertTrue(entry.notes.contains("Email: alice@alias.example"))
-        assertTrue(entry.notes.contains("Support PIN: 4829"))
+        assertEquals("Main cloud account", entry.notes)
+        val supportPin = entry.customFields.firstOrNull { it.label == "Support PIN" }
+        assertNotNull(supportPin)
+        assertEquals("4829", supportPin?.value)
+        assertEquals(CustomFieldType.HIDDEN, supportPin?.type)
 
         // Verify GUID-derived credentialId matches big-endian 16 bytes
         val expectedGuidBytes = AliasVaultImporter.guidToBytes("a11a5faa-9f32-4b8c-8c5d-2f7d13e8c942")

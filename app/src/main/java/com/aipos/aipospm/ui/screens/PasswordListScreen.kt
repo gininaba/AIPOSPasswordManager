@@ -575,11 +575,12 @@ fun PasswordListContent(
 
                         val onItemClick = remember(entry.id) { { onNavigateToDetail(entry.id) } }
                         val onFavoriteClick = remember(entry) { { passwordViewModel.toggleFavorite(entry) } }
-                        val onCopyUsername = remember(entry.id, entry.username) {
+                        val copyTarget = entry.displayIdentifier
+                        val onCopyUsername = remember(entry.id, copyTarget) {
                             {
-                                ClipboardHelper.copyAndScheduleClear(context, "Username", entry.username)
+                                ClipboardHelper.copyAndScheduleClear(context, "Username", copyTarget)
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Username copied (clears in 30s)")
+                                    snackbarHostState.showSnackbar("Copied (clears in 30s)")
                                 }
                                 Unit
                             }
@@ -822,7 +823,8 @@ private fun PasswordCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (entry.username.isNotBlank()) {
+                    val subtitleIdentifier = entry.displayIdentifier
+                    if (subtitleIdentifier.isNotBlank()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Person,
@@ -832,7 +834,7 @@ private fun PasswordCard(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = entry.username,
+                                text = subtitleIdentifier,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -849,7 +851,7 @@ private fun PasswordCard(
                         )
                     }
 
-                    val showNoteBadge = !isBreached && !isReused && entry.username.isBlank() && entry.hasNotes
+                    val showNoteBadge = !isBreached && !isReused && subtitleIdentifier.isBlank() && entry.hasNotes
                     if (isBreached || isReused || showNoteBadge || categoryName != null) {
                         Row(
                             modifier = Modifier.padding(top = 4.dp),
@@ -888,11 +890,11 @@ private fun PasswordCard(
                 }
 
                 // 48dp accessible touch targets (Material 3 default IconButton sizing)
-                if (entry.username.isNotBlank()) {
+                if (entry.displayIdentifier.isNotBlank()) {
                     IconButton(onClick = onCopyUsername) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copy username",
+                            contentDescription = "Copy username or email",
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -493,9 +493,10 @@ private fun DeletedPasswordCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (entry.username.isNotEmpty()) {
+                    val subtitle = entry.displayIdentifier
+                    if (subtitle.isNotEmpty()) {
                         Text(
-                            text = entry.username,
+                            text = subtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

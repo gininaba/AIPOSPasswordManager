@@ -93,6 +93,22 @@ class AutofillSaveActivity : FragmentActivity() {
         internal fun isPinCredential(username: String, password: String): Boolean {
             return username.isBlank() && password.length in 4..12 && password.all { it.isDigit() }
         }
+
+        /**
+         * Preserves separate `username` and `email` fields when updating an existing entry
+         * via Autofill Save after the user logged in using their separate `email` (#35).
+         */
+        internal fun resolveUpdatedIdentifiers(
+            existingUsername: String,
+            existingEmail: String,
+            submittedIdentifier: String
+        ): Pair<String, String> {
+            val cleanSubmitted = submittedIdentifier.trim()
+            if (existingEmail.isNotBlank() && cleanSubmitted.equals(existingEmail.trim(), ignoreCase = true)) {
+                return existingUsername to existingEmail
+            }
+            return submittedIdentifier to existingEmail
+        }
     }
 
     private val masterPasswordManager by lazy { MasterPasswordManager.getInstance(this) }
@@ -606,10 +622,16 @@ class AutofillSaveActivity : FragmentActivity() {
                     if (existingId != null) {
                         val existing = database.passwordDao().getActivePasswordByIdSync(existingId)
                         if (existing != null) {
+                            val (updatedUsername, updatedEmail) = resolveUpdatedIdentifiers(
+                                existingUsername = existing.username,
+                                existingEmail = existing.email,
+                                submittedIdentifier = username
+                            )
                             database.passwordDao().updatePassword(
                                 existing.copy(
                                     title = title,
-                                    username = username,
+                                    username = updatedUsername,
+                                    email = updatedEmail,
                                     encryptedPassword = encrypted,
                                     iv = iv,
                                     updatedAt = now

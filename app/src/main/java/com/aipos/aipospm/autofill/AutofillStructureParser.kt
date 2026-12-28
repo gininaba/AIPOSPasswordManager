@@ -25,7 +25,8 @@ data class ParsedAutofillStructure(
     val isNewPasswordFlow: Boolean = false,
     val focusedId: AutofillId? = null,
     val usernameText: String? = null,
-    val passwordText: String? = null
+    val passwordText: String? = null,
+    val usernamePrefersEmail: Boolean = false
 ) {
     val hasTargetFields: Boolean
         get() = usernameId != null || passwordId != null || otpFieldIds.isNotEmpty()
@@ -102,6 +103,7 @@ object AutofillStructureParser {
         val isNewPassword: Boolean,
         val isConfirmPassword: Boolean,
         val isUsername: Boolean,
+        val isEmailSpecific: Boolean = false,
         val isOtp: Boolean,
         val isSingleCharOtpBox: Boolean,
         val singleCharOtpBoxIndex: Int? = null,
@@ -193,6 +195,7 @@ object AutofillStructureParser {
                 val singleCharBoxIndex = if (isSingleCharBox) extractSingleCharOtpBoxIndex(node) else null
                 val isNumericOrTel = if (isPwd) false else isNumericOrTelInput(node)
                 val isUser = if (isPwd || isOtp || isSingleCharBox) false else isUsernameField(node)
+                val isEmailSpecific = if (isUser) isEmailSpecificField(node) else false
                 val isEditable = isEditableTextField(node)
                 val isNonLogin = if (isPwd || isOtp || isUser) false else isNonLoginInput(
                     inputType = node.inputType,
@@ -215,6 +218,7 @@ object AutofillStructureParser {
                             isNewPassword = isNewPwd,
                             isConfirmPassword = isConfirmPwd,
                             isUsername = isUser,
+                            isEmailSpecific = isEmailSpecific,
                             isOtp = isOtp,
                             isSingleCharOtpBox = isSingleCharBox,
                             singleCharOtpBoxIndex = singleCharBoxIndex,
@@ -418,7 +422,8 @@ object AutofillStructureParser {
             isNewPasswordFlow = isNewPasswordFlow,
             focusedId = focusedCandidate?.autofillId,
             usernameText = targetUsername?.currentText?.trim()?.takeIf { it.isNotEmpty() },
-            passwordText = targetPassword?.currentText?.takeIf { it.isNotEmpty() }
+            passwordText = targetPassword?.currentText?.takeIf { it.isNotEmpty() },
+            usernamePrefersEmail = targetUsername?.isEmailSpecific == true
         )
     }
 
@@ -1479,5 +1484,75 @@ object AutofillStructureParser {
         }
 
         return false
+    }
+
+    /**
+     * Returns true when a login identifier input specifically requests an email address
+     * (rather than a generic username), used to choose between separate Username and Email
+     * fields when an entry has both (#35).
+     */
+    fun isEmailSpecificField(node: AssistStructure.ViewNode): Boolean {
+        if (!isFillableTextNode(node)) return false
+        val htmlInfo = node.htmlInfo
+        val htmlAttrs = if (htmlInfo != null && htmlInfo.tag?.equals("input", ignoreCase = true) == true) {
+            extractHtmlAttributes(node)
+        } else {
+            emptyList()
+        }
+        return isEmailSpecificField(
+            hints = node.autofillHints,
+            inputType = node.inputType,
+            idEntry = node.idEntry,
+            hintText = node.hint?.toString(),
+            htmlAttributes = htmlAttrs
+        )
+    }
+
+    internal fun isEmailSpecificField(
+        hints: Array<out String?>?,
+        inputType: Int,
+        idEntry: String?,
+        hintText: String?,
+        htmlAttributes: List<Pair<String, String>> = emptyList()
+    ): Boolean {
+        for ((rawKey, rawVal) in htmlAttributes) {
+            val key = rawKey.lowercase(Locale.ROOT).trim()
+            val value = rawVal.lowercase(Locale.ROOT).trim()
+            if (key == "type" && value == "email") return true
+            if (key == "autocomplete" && value.split(Regex("\\s+")).any { it == "email" }) return true
+        }
+
+        if (hints != null) {
+            for (hint in hints) {
+                if (hint.isNullOrBlank()) continue
+                if (hint.equals(View.AUTOFILL_HINT_EMAIL_ADDRESS, ignoreCase = true)) {
+                    return true
+                }
+            }
+        }
+
+        val inputClass = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        if (inputClass == InputType.TYPE_CLASS_TEXT && (
+                variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
+                variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+            )
+        ) {
+            return true
+        }
+
+        val labels = buildList {
+            idEntry?.takeIf { it.isNotBlank() }?.let { add(it.lowercase(Locale.ROOT)) }
+            hintText?.takeIf { it.isNotBlank() }?.let { add(it.lowercase(Locale.ROOT)) }
+            for ((rawKey, rawVal) in htmlAttributes) {
+                val key = rawKey.lowercase(Locale.ROOT).trim()
+                if (key == "name" || key == "id" || key == "placeholder" || key == "aria-label") {
+                    if (rawVal.isNotBlank()) add(rawVal.lowercase(Locale.ROOT))
+                }
+            }
+        }
+        val mentionsEmail = labels.any { it.contains("email") || it.contains("e-mail") }
+        val mentionsUsername = labels.any { it.contains("username") || it.contains("user name") || it.contains("benutzername") }
+        return mentionsEmail && !mentionsUsername
     }
 }

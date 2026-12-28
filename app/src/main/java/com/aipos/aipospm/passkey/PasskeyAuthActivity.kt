@@ -533,7 +533,10 @@ class PasskeyAuthActivity : FragmentActivity() {
 
                 val activePasswords = database.passwordDao().getActivePasswordsList()
                 val matches = AutofillMatcher.findMatches(activePasswords, null, targetPackage)
-                val existing = matches.firstOrNull { it.username.equals(createRequest.id, ignoreCase = true) }
+                val existing = matches.firstOrNull {
+                    it.username.equals(createRequest.id, ignoreCase = true) ||
+                        (it.email.isNotBlank() && it.email.equals(createRequest.id, ignoreCase = true))
+                }
 
                 if (existing != null) {
                     database.passwordDao().updatePassword(
@@ -601,10 +604,11 @@ class PasskeyAuthActivity : FragmentActivity() {
                 cryptoManager = cryptoManager
             )
 
+            val credentialUserId = entry.displayIdentifier.ifBlank { entry.title }
             val replyIntent = Intent()
             PendingIntentHandler.setGetCredentialResponse(
                 replyIntent,
-                GetCredentialResponse(PasswordCredential(entry.username, decryptedPassword))
+                GetCredentialResponse(PasswordCredential(credentialUserId, decryptedPassword))
             )
             setResult(Activity.RESULT_OK, replyIntent)
             finish()

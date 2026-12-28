@@ -1,6 +1,8 @@
 package com.aipos.aipospm.security
 
 import com.aipos.aipospm.autofill.AutofillMatcher
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.VaultCustomField
 import com.aipos.aipospm.passkey.WebAuthnCrypto
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
@@ -138,9 +140,10 @@ object BitwardenJsonMapper {
             val isFavorite = item.getBooleanOrNull("favorite") ?: false
             val folderId = item.getStringOrNull("folderId")?.trim()
             val categoryName = folderId?.let { foldersMap[it] }
+            val customFields = parseBitwardenCustomFields(item)
 
             if (type == BITWARDEN_TYPE_SECURE_NOTE) {
-                if (rawTitle.isBlank() && notes.isBlank()) continue
+                if (rawTitle.isBlank() && notes.isBlank() && customFields.isEmpty()) continue
                 entries.add(
                     PlaintextImportEntry(
                         title = rawTitle.ifBlank { "Untitled Note" },
@@ -150,7 +153,8 @@ object BitwardenJsonMapper {
                         notes = notes,
                         categoryName = categoryName,
                         isFavorite = isFavorite,
-                        totpSecret = null
+                        totpSecret = null,
+                        customFields = customFields
                     )
                 )
                 continue
@@ -162,19 +166,20 @@ object BitwardenJsonMapper {
             val password = login?.getStringOrNull("password") ?: ""
             val totpSecret = CsvImportMapper.extractTotpSecret(login?.getStringOrNull("totp"))
 
-            // Extract first non-blank URI from login.uris[]
-            var websiteUrl = ""
+            // Collect all distinct non-blank URIs from login.uris[] (#35)
+            val allUris = mutableListOf<String>()
             val uris = login?.get("uris")?.takeIf { it.isJsonArray }?.asJsonArray
             if (uris != null) {
                 for (uriEl in uris) {
                     if (!uriEl.isJsonObject) continue
                     val candidate = uriEl.asJsonObject.getStringOrNull("uri")?.trim()
-                    if (!candidate.isNullOrEmpty()) {
-                        websiteUrl = candidate
-                        break
+                    if (!candidate.isNullOrEmpty() && allUris.none { it.equals(candidate, ignoreCase = true) }) {
+                        allUris.add(candidate)
                     }
                 }
             }
+            val websiteUrl = allUris.firstOrNull().orEmpty()
+            val additionalUrls = if (allUris.size > 1) allUris.drop(1) else emptyList()
 
             // Parse FIDO2 / WebAuthn passkeys from login.fido2Credentials[]
             val fido2Array = login?.get("fido2Credentials")?.takeIf { it.isJsonArray }?.asJsonArray
@@ -196,9 +201,9 @@ object BitwardenJsonMapper {
             }
 
             // Skip passwordless passkey-only items from cluttering the Passwords list
-            // (unless they carry a username, password, TOTP secret, or notes).
+            // (unless they carry a username, password, TOTP secret, notes, or custom fields).
             val hasLoginPayload = username.isNotBlank() || password.isNotBlank() ||
-                !totpSecret.isNullOrBlank() || notes.isNotBlank()
+                !totpSecret.isNullOrBlank() || notes.isNotBlank() || customFields.isNotEmpty()
             if (!hasLoginPayload && importedPasskeysForItem > 0) continue
 
             // Skip entirely blank entries
@@ -213,12 +218,36 @@ object BitwardenJsonMapper {
                     notes = notes,
                     categoryName = categoryName,
                     isFavorite = isFavorite,
-                    totpSecret = totpSecret
+                    totpSecret = totpSecret,
+                    additionalUrls = additionalUrls,
+                    customFields = customFields
                 )
             )
         }
 
         return Result.success(VaultImportBundle(entries = entries, passkeys = passkeys))
+    }
+
+    private fun parseBitwardenCustomFields(item: JsonObject): List<VaultCustomField> {
+        val fieldsArr = item.get("fields")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+        val out = mutableListOf<VaultCustomField>()
+        for (fieldEl in fieldsArr) {
+            if (!fieldEl.isJsonObject) continue
+            val obj = fieldEl.asJsonObject
+            val name = obj.getStringOrNull("name")?.trim().orEmpty()
+            val value = obj.getStringOrNull("value").orEmpty()
+            if (name.isEmpty() && value.isBlank()) continue
+            val bwType = obj.getIntOrNull("type") ?: 0
+            val mappedType = if (bwType == 1) CustomFieldType.HIDDEN else CustomFieldType.TEXT
+            out.add(
+                VaultCustomField(
+                    label = name.ifEmpty { "Custom Field" },
+                    value = value,
+                    type = mappedType
+                )
+            )
+        }
+        return out
     }
 
     /**

@@ -1,5 +1,8 @@
 package com.aipos.aipospm.security
 
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.VaultCustomField
+
 data class PlaintextImportEntry(
     val title: String,
     val username: String,
@@ -8,7 +11,10 @@ data class PlaintextImportEntry(
     val notes: String = "",
     val categoryName: String? = null,
     val isFavorite: Boolean = false,
-    val totpSecret: String? = null
+    val totpSecret: String? = null,
+    val email: String = "",
+    val additionalUrls: List<String> = emptyList(),
+    val customFields: List<VaultCustomField> = emptyList()
 )
 
 object CsvImportMapper {
@@ -50,11 +56,17 @@ object CsvImportMapper {
             "название", "имя", "titel", "nom", "título", "nombre"
         )
         val usernameIdxs = listOf(
-            "username", "login_username", "user name", "user", "email", "login",
+            "username", "login_username", "user name", "user", "login",
             "логин", "имя пользователя", "benutzername", "nom d'utilisateur", "usuario"
+        )
+        val emailOnlyIdxs = listOf(
+            "email", "e-mail", "emailaddress", "email_address"
         )
         val aliasEmailIdxs = listOf(
             "aliasemail", "alias_email"
+        )
+        val fieldsIdxs = listOf(
+            "fields", "custom_fields", "customfields"
         )
         val passwordIdxs = listOf(
             "password", "currentpassword", "login_password", "pass", "code",
@@ -89,8 +101,12 @@ object CsvImportMapper {
         }
 
         val titleCol = findIndex(titleIdxs)
-        val usernameCol = findIndex(usernameIdxs)
+        val rawUsernameCol = findIndex(usernameIdxs)
+        val emailOnlyCol = findIndex(emailOnlyIdxs)
+        val usernameCol = if (rawUsernameCol != -1) rawUsernameCol else emailOnlyCol
+        val distinctEmailCol = if (rawUsernameCol != -1) emailOnlyCol else -1
         val aliasEmailCol = findIndex(aliasEmailIdxs)
+        val fieldsCol = findIndex(fieldsIdxs)
         val passwordCol = findIndex(passwordIdxs)
         val urlCol = findIndex(urlIdxs)
         val notesCol = findIndex(notesIdxs)
@@ -116,26 +132,47 @@ object CsvImportMapper {
 
             val title = getVal(titleCol)
             val rawUsername = getVal(usernameCol)
+            val distinctEmail = getVal(distinctEmailCol)
             val aliasEmail = getVal(aliasEmailCol)
-            val username = rawUsername.ifBlank { aliasEmail }
+            val candidateEmail = distinctEmail.ifBlank { aliasEmail }
+            val username = rawUsername.ifBlank { candidateEmail }
+            var email = if (rawUsername.isNotBlank() && candidateEmail.isNotBlank() && !rawUsername.equals(candidateEmail, ignoreCase = true)) {
+                candidateEmail
+            } else {
+                ""
+            }
             // Preserve leading/trailing spaces in passwords verbatim
             val password = getVal(passwordCol, trim = false)
             val rawUrl = getVal(urlCol)
-            val urlList = rawUrl.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            val urlList = rawUrl.split(',', '\n', '\r').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
             val url = urlList.firstOrNull().orEmpty()
-            val baseNotes = getVal(notesCol)
-            val extraNotes = buildList {
-                if (rawUsername.isNotBlank() && aliasEmail.isNotBlank() && !rawUsername.equals(aliasEmail, ignoreCase = true)) {
-                    add("Alias Email: $aliasEmail")
+            val additionalUrls = if (urlList.size > 1) urlList.drop(1) else emptyList()
+            val notes = getVal(notesCol)
+            val parsedCustomFields = mutableListOf<VaultCustomField>()
+            val rawFieldsCell = getVal(fieldsCol, trim = false)
+            if (rawFieldsCell.isNotBlank()) {
+                for (line in rawFieldsCell.replace("\r\n", "\n").split('\n')) {
+                    val colonIdx = line.indexOf(':')
+                    if (colonIdx <= 0) continue
+                    val label = line.substring(0, colonIdx).trim()
+                    val value = line.substring(colonIdx + 1).let {
+                        if (it.startsWith(" ")) it.substring(1) else it
+                    }
+                    if (label.isEmpty() && value.isBlank()) continue
+                    if (label.equals("Email", ignoreCase = true) && email.isBlank() &&
+                        value.isNotBlank() && !value.trim().equals(username, ignoreCase = true)
+                    ) {
+                        email = value.trim()
+                    } else {
+                        parsedCustomFields.add(
+                            VaultCustomField(
+                                label = label,
+                                value = value,
+                                type = CustomFieldType.TEXT
+                            )
+                        )
+                    }
                 }
-                if (urlList.size > 1) {
-                    add("Additional URLs: ${urlList.drop(1).joinToString(", ")}")
-                }
-            }
-            val notes = when {
-                extraNotes.isEmpty() -> baseNotes
-                baseNotes.isBlank() -> extraNotes.joinToString("\n")
-                else -> "$baseNotes\n\n${extraNotes.joinToString("\n")}"
             }
             val category = getVal(categoryCol).ifBlank { null }
             val favoriteStr = getVal(favoriteCol).lowercase()
@@ -144,7 +181,7 @@ object CsvImportMapper {
             val totpSecret = extractTotpSecret(getVal(totpCol))
 
             // Skip entirely blank rows
-            if (title.isBlank() && password.isBlank() && username.isBlank()) continue
+            if (title.isBlank() && password.isBlank() && username.isBlank() && email.isBlank()) continue
 
             entries.add(
                 PlaintextImportEntry(
@@ -155,7 +192,10 @@ object CsvImportMapper {
                     notes = notes,
                     categoryName = category,
                     isFavorite = isFavorite,
-                    totpSecret = totpSecret
+                    totpSecret = totpSecret,
+                    email = email,
+                    additionalUrls = additionalUrls,
+                    customFields = parsedCustomFields
                 )
             )
         }

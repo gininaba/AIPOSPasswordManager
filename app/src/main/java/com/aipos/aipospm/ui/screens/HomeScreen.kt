@@ -126,7 +126,13 @@ fun HomeScreen(
     onNavigateToPasswordGenerator: () -> Unit,
     onNavigateToPasskeys: () -> Unit = {}
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // Automatic one-time post-unlock "What's New" sheet when upgraded to a newer versionCode
+    val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(vaultPrefs.getDefaultLandingTab().tabIndex) }
 
     val passwordCount by passwordViewModel.passwordCount.collectAsStateWithLifecycle()
     val apiKeyCount by apiKeyViewModel.apiKeyCount.collectAsStateWithLifecycle()
@@ -138,12 +144,6 @@ fun HomeScreen(
     val uniqueIssueCount by passwordViewModel.uniqueIssueCount.collectAsStateWithLifecycle()
     val auditablePasswordCount by passwordViewModel.auditablePasswordCount.collectAsStateWithLifecycle()
 
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-
-    // Automatic one-time post-unlock "What's New" sheet when upgraded to a newer versionCode
-    val vaultPrefs = remember(context) { VaultPreferencesManager.getInstance(context) }
     val (currentVersionCode, currentVersionName) = remember(context) {
         VaultPreferencesManager.resolveAppVersionInfo(context)
     }
@@ -354,9 +354,12 @@ fun HomeScreen(
                     onNavigateToAddPassword = onNavigateToAddPassword,
                     onNavigateToAddApiKey = onNavigateToAddApiKey,
                     onCopyUsername = { entry ->
-                        ClipboardHelper.copyAndScheduleClear(context, "Username", entry.username)
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Username copied (clears in 30s)")
+                        val identifier = entry.displayIdentifier
+                        if (identifier.isNotBlank()) {
+                            ClipboardHelper.copyAndScheduleClear(context, "Username", identifier)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Copied (clears in 30s)")
+                            }
                         }
                     },
                     onCopyApiKey = { entry ->
@@ -1032,7 +1035,7 @@ sealed interface FavoriteItem {
     data class Password(val entry: PasswordEntry) : FavoriteItem {
         override val id = entry.id
         override val title = entry.title
-        override val subtitle = entry.username
+        override val subtitle = entry.displayIdentifier
         override val isPassword = true
         override val icon = entry.icon
     }

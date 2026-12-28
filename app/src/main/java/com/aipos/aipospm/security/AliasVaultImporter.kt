@@ -1,6 +1,8 @@
 package com.aipos.aipospm.security
 
 import com.aipos.aipospm.autofill.AutofillMatcher
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.VaultCustomField
 import com.aipos.aipospm.passkey.CborEncoder
 import com.aipos.aipospm.passkey.WebAuthnCrypto
 import com.google.gson.JsonElement
@@ -131,15 +133,24 @@ object AliasVaultImporter {
             return segments.joinToString(" / ").ifBlank { null }
         }
 
-        // Custom field definitions (definitionId -> label)
-        val fieldDefinitions = mutableMapOf<String, String>()
+        // Custom field definitions (definitionId -> (label, CustomFieldType))
+        data class AvuxFieldDef(val label: String, val type: CustomFieldType)
+        val fieldDefinitions = mutableMapOf<String, AvuxFieldDef>()
         root.get("fieldDefinitions")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { el ->
             if (!el.isJsonObject) return@forEach
             val obj = el.asJsonObject
             val id = obj.getStringOrNull("id")?.trim()
             val label = obj.getStringOrNull("label")?.trim()
+            val isHidden = obj.get("isHidden")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+            val rawFieldType = obj.getStringOrNull("fieldType")?.trim()?.lowercase(Locale.ROOT)
+            val mappedType = when {
+                isHidden -> CustomFieldType.HIDDEN
+                rawFieldType == "date" -> CustomFieldType.DATE
+                rawFieldType == "phone" || rawFieldType == "tel" -> CustomFieldType.PHONE
+                else -> CustomFieldType.TEXT
+            }
             if (!id.isNullOrEmpty() && !label.isNullOrEmpty()) {
-                fieldDefinitions[id] = label
+                fieldDefinitions[id] = AvuxFieldDef(label, mappedType)
             }
         }
 
@@ -161,7 +172,7 @@ object AliasVaultImporter {
             var password = ""
             val urls = mutableListOf<String>()
             var baseNotes = ""
-            val extraDetails = mutableListOf<String>()
+            val customFields = mutableListOf<VaultCustomField>()
 
             item.get("fieldValues")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { fvEl ->
                 if (!fvEl.isJsonObject) return@forEach
@@ -171,9 +182,11 @@ object AliasVaultImporter {
 
                 if (fieldKey.isNullOrEmpty()) {
                     val defId = fv.getStringOrNull("fieldDefinitionId")?.trim()
-                    val label = defId?.let { fieldDefinitions[it] } ?: "Custom Field"
+                    val def = defId?.let { fieldDefinitions[it] }
+                    val label = def?.label ?: "Custom Field"
+                    val type = def?.type ?: CustomFieldType.TEXT
                     if (rawValue.isNotBlank()) {
-                        extraDetails.add("$label: $rawValue")
+                        customFields.add(VaultCustomField(label = label, value = rawValue, type = type))
                     }
                     return@forEach
                 }
@@ -192,7 +205,13 @@ object AliasVaultImporter {
                                 .substringAfter('.')
                                 .replace('_', ' ')
                                 .replaceFirstChar { it.titlecase(Locale.ROOT) }
-                            extraDetails.add("$niceLabel: $rawValue")
+                            val inferredType = when {
+                                fieldKey.contains("phone", ignoreCase = true) -> CustomFieldType.PHONE
+                                fieldKey.contains("birth", ignoreCase = true) || fieldKey.contains("date", ignoreCase = true) -> CustomFieldType.DATE
+                                fieldKey.contains("cvv", ignoreCase = true) || fieldKey.contains("pin", ignoreCase = true) -> CustomFieldType.HIDDEN
+                                else -> CustomFieldType.TEXT
+                            }
+                            customFields.add(VaultCustomField(label = niceLabel, value = rawValue, type = inferredType))
                         }
                     }
                 }
@@ -203,15 +222,15 @@ object AliasVaultImporter {
                 email.isNotBlank() -> email
                 else -> ""
             }
-            if (username.isNotBlank() && email.isNotBlank() && !username.equals(email, ignoreCase = true)) {
-                extraDetails.add(0, "Email: $email")
+            val resolvedEmail = if (username.isNotBlank() && email.isNotBlank() && !username.equals(email, ignoreCase = true)) {
+                email
+            } else {
+                ""
             }
             val primaryUrl = urls.firstOrNull().orEmpty()
-            if (urls.size > 1) {
-                extraDetails.add("Additional URLs: ${urls.drop(1).joinToString(", ")}")
-            }
+            val additionalUrls = if (urls.size > 1) urls.drop(1) else emptyList()
 
-            // First TOTP secret maps directly to AIPOS TOTP; any extras are preserved in notes
+            // First TOTP secret maps directly to AIPOS TOTP; any extras are preserved as Hidden custom fields
             var totpSecret: String? = null
             item.get("totpCodes")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { totpEl ->
                 if (!totpEl.isJsonObject) return@forEach
@@ -222,7 +241,7 @@ object AliasVaultImporter {
                         totpSecret = extracted
                     } else {
                         val label = totpObj.getStringOrNull("name")?.takeIf { it.isNotBlank() } ?: "Extra 2FA"
-                        extraDetails.add("$label Secret: $extracted")
+                        customFields.add(VaultCustomField(label = "$label Secret", value = extracted, type = CustomFieldType.HIDDEN))
                     }
                 }
             }
@@ -246,16 +265,12 @@ object AliasVaultImporter {
                 }
             }
 
-            val mergedNotes = when {
-                extraDetails.isEmpty() -> baseNotes
-                baseNotes.isBlank() -> extraDetails.joinToString("\n")
-                else -> "$baseNotes\n\n${extraDetails.joinToString("\n")}"
-            }
-
             val hasEntryPayload = resolvedUsername.isNotBlank() ||
+                resolvedEmail.isNotBlank() ||
                 password.isNotEmpty() ||
                 !totpSecret.isNullOrBlank() ||
-                mergedNotes.isNotBlank()
+                baseNotes.isNotBlank() ||
+                customFields.isNotEmpty()
 
             if (!hasEntryPayload && importedPasskeysForItem > 0) continue
             if (title.isBlank() && !hasEntryPayload) continue
@@ -266,10 +281,13 @@ object AliasVaultImporter {
                     username = resolvedUsername,
                     password = password,
                     url = primaryUrl,
-                    notes = mergedNotes,
+                    notes = baseNotes,
                     categoryName = folderPath,
                     isFavorite = false,
-                    totpSecret = totpSecret
+                    totpSecret = totpSecret,
+                    email = resolvedEmail,
+                    additionalUrls = additionalUrls,
+                    customFields = customFields
                 )
             )
         }
@@ -358,15 +376,13 @@ object AliasVaultImporter {
                         }
                     }
                 val primaryUrl = urls.firstOrNull().orEmpty()
+                val additionalUrls = if (urls.size > 1) urls.drop(1) else emptyList()
 
                 var username = ""
                 var password = ""
                 var totpSecret: String? = null
                 var baseNotes = ""
-                val extraDetails = mutableListOf<String>()
-                if (urls.size > 1) {
-                    extraDetails.add("Additional URLs: ${urls.drop(1).joinToString(", ")}")
-                }
+                val customFields = mutableListOf<VaultCustomField>()
                 var importedPasskeysForItem = 0
 
                 item.get("credentials")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { credEl ->
@@ -395,8 +411,15 @@ object AliasVaultImporter {
                                 val fObj = fEl.asJsonObject
                                 val label = fObj.getStringOrNull("label")?.trim().orEmpty().ifBlank { "Field" }
                                 val value = fObj.getStringOrNull("value").orEmpty()
+                                val fieldTypeStr = fObj.getStringOrNull("fieldType")?.trim()?.lowercase(Locale.ROOT)
+                                val mappedType = when (fieldTypeStr) {
+                                    "concealed", "hidden", "password" -> CustomFieldType.HIDDEN
+                                    "date" -> CustomFieldType.DATE
+                                    "tel", "phone" -> CustomFieldType.PHONE
+                                    else -> CustomFieldType.TEXT
+                                }
                                 if (value.isNotBlank()) {
-                                    extraDetails.add("$label: $value")
+                                    customFields.add(VaultCustomField(label = label, value = value, type = mappedType))
                                 }
                             }
                         }
@@ -416,32 +439,30 @@ object AliasVaultImporter {
                             }
                         }
                         "credit-card" -> {
-                            // Preserve card fields cleanly in Notes
-                            listOf("fullName" to "Cardholder", "number" to "Card Number", "expiryDate" to "Expiry", "verificationNumber" to "CVV")
-                                .forEach { (k, label) ->
-                                    val v = cred.getNestedFieldValue(k)
-                                    if (!v.isNullOrBlank()) extraDetails.add("$label: $v")
-                                }
+                            listOf(
+                                Triple("fullName", "Cardholder", CustomFieldType.TEXT),
+                                Triple("number", "Card Number", CustomFieldType.HIDDEN),
+                                Triple("expiryDate", "Expiry", CustomFieldType.DATE),
+                                Triple("verificationNumber", "CVV", CustomFieldType.HIDDEN)
+                            ).forEach { (k, label, fType) ->
+                                val v = cred.getNestedFieldValue(k)
+                                if (!v.isNullOrBlank()) customFields.add(VaultCustomField(label = label, value = v, type = fType))
+                            }
                         }
                         "person-name" -> {
                             val given = cred.getNestedFieldValue("given").orEmpty()
                             val surname = cred.getNestedFieldValue("surname").orEmpty()
                             val full = "$given $surname".trim()
-                            if (full.isNotBlank()) extraDetails.add("Name: $full")
+                            if (full.isNotBlank()) customFields.add(VaultCustomField(label = "Name", value = full, type = CustomFieldType.TEXT))
                         }
                     }
-                }
-
-                val mergedNotes = when {
-                    extraDetails.isEmpty() -> baseNotes
-                    baseNotes.isBlank() -> extraDetails.joinToString("\n")
-                    else -> "$baseNotes\n\n${extraDetails.joinToString("\n")}"
                 }
 
                 val hasEntryPayload = username.isNotBlank() ||
                     password.isNotEmpty() ||
                     !totpSecret.isNullOrBlank() ||
-                    mergedNotes.isNotBlank()
+                    baseNotes.isNotBlank() ||
+                    customFields.isNotEmpty()
 
                 if (!hasEntryPayload && importedPasskeysForItem > 0) continue
                 if (title.isBlank() && !hasEntryPayload) continue
@@ -452,10 +473,12 @@ object AliasVaultImporter {
                         username = username,
                         password = password,
                         url = primaryUrl,
-                        notes = mergedNotes,
+                        notes = baseNotes,
                         categoryName = categoryName,
                         isFavorite = false,
-                        totpSecret = totpSecret
+                        totpSecret = totpSecret,
+                        additionalUrls = additionalUrls,
+                        customFields = customFields
                     )
                 )
             }

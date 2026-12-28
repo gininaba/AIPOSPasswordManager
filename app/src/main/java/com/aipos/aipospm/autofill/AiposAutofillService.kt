@@ -253,7 +253,7 @@ class AiposAutofillService : AutofillService() {
         var inlineSlotIndex = 0
         for ((idx, match) in totpMatches.take(maxOtpChips).withIndex()) {
             val chipTitle = "2FA Code • ${match.title}"
-            val chipSubtitle = match.username.ifBlank { "Fill 6-digit TOTP" }
+            val chipSubtitle = match.displayIdentifier.ifBlank { "Fill 6-digit TOTP" }
 
             val menuPresentation = RemoteViews(packageName, R.layout.autofill_dataset_item).apply {
                 setTextViewText(R.id.autofill_title, chipTitle)
@@ -287,7 +287,7 @@ class AiposAutofillService : AutofillService() {
                 webDomain = parsed.webDomain,
                 targetPackageName = parsed.packageName,
                 entryTitle = match.title,
-                entryUsername = match.username,
+                entryUsername = match.displayIdentifier,
                 requestCode = REQUEST_CODE_OTP_BASE + match.id
             )
 
@@ -434,9 +434,14 @@ class AiposAutofillService : AutofillService() {
         )
 
         for ((idx, match) in matches.take(maxMatchChips).withIndex()) {
+            val resolvedIdentifier = AutofillMatcher.resolveLoginIdentifierForField(
+                username = match.username,
+                email = match.email,
+                prefersEmail = parsed.usernamePrefersEmail
+            )
             val (primaryLabel, secondaryLabel) = formatCredentialChipLabels(
                 title = match.title,
-                username = match.username,
+                username = resolvedIdentifier,
                 url = match.url,
                 isPasswordOnlyScreen = isPasswordOnlyScreen
             )
@@ -467,7 +472,8 @@ class AiposAutofillService : AutofillService() {
                 passwordId = parsed.passwordId,
                 focusedId = parsed.focusedId,
                 usernameText = parsed.usernameText,
-                entryUsername = match.username,
+                entryUsername = resolvedIdentifier,
+                entryEmail = match.email,
                 hasCompletedStep1Session = hasRecentStep1Session
             )
 
@@ -481,8 +487,9 @@ class AiposAutofillService : AutofillService() {
                 webDomain = parsed.webDomain,
                 targetPackageName = parsed.packageName,
                 prefillUsername = parsed.usernameText,
+                prefersEmail = parsed.usernamePrefersEmail,
                 entryTitle = match.title,
-                entryUsername = match.username,
+                entryUsername = resolvedIdentifier,
                 requestCode = match.id
             )
 
@@ -527,6 +534,7 @@ class AiposAutofillService : AutofillService() {
             webDomain = parsed.webDomain,
             targetPackageName = parsed.packageName,
             prefillUsername = parsed.usernameText,
+            prefersEmail = parsed.usernamePrefersEmail,
             requestCode = REQUEST_CODE_PICKER
         )
 
@@ -570,16 +578,22 @@ class AiposAutofillService : AutofillService() {
                 )
 
                 val matchingUserEntry = if (saveContext.username.isNotBlank()) {
-                    matches.firstOrNull { it.username.equals(saveContext.username, ignoreCase = true) }
+                    matches.firstOrNull {
+                        it.username.equals(saveContext.username, ignoreCase = true) ||
+                            it.email.equals(saveContext.username, ignoreCase = true)
+                    }
                 } else {
-                    matches.firstOrNull { it.username.isBlank() } ?: matches.firstOrNull()
+                    matches.firstOrNull { it.username.isBlank() && it.email.isBlank() } ?: matches.firstOrNull()
                 }
 
                 // Check all matched entries (including password-only / PIN entries with blank username)
                 // so already-saved PINs or passwords never trigger redundant Save prompts.
                 val entriesToCompare = if (saveContext.username.isNotBlank()) {
-                    val byUser = matches.filter { it.username.equals(saveContext.username, ignoreCase = true) }
-                    byUser.ifEmpty { matches.filter { it.username.isBlank() } }
+                    val byUser = matches.filter {
+                        it.username.equals(saveContext.username, ignoreCase = true) ||
+                            it.email.equals(saveContext.username, ignoreCase = true)
+                    }
+                    byUser.ifEmpty { matches.filter { it.username.isBlank() && it.email.isBlank() } }
                 } else {
                     matches
                 }
@@ -802,14 +816,18 @@ class AiposAutofillService : AutofillService() {
             focusedId: T?,
             usernameText: String?,
             entryUsername: String,
-            hasCompletedStep1Session: Boolean
+            hasCompletedStep1Session: Boolean,
+            entryEmail: String = ""
         ): T? {
             if (usernameId == null) return null
             val isPasswordFocused = passwordId != null && focusedId != null && focusedId == passwordId
             if (!isPasswordFocused) return usernameId
             if (hasCompletedStep1Session) return null
-            val alreadyMatchesEntry = !usernameText.isNullOrBlank() &&
-                usernameText.trim().equals(entryUsername.trim(), ignoreCase = true)
+            val trimmedInput = usernameText?.trim().orEmpty()
+            val alreadyMatchesEntry = trimmedInput.isNotEmpty() && (
+                trimmedInput.equals(entryUsername.trim(), ignoreCase = true) ||
+                    (entryEmail.isNotBlank() && trimmedInput.equals(entryEmail.trim(), ignoreCase = true))
+                )
             return if (alreadyMatchesEntry) null else usernameId
         }
 

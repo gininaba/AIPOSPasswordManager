@@ -40,6 +40,33 @@ object ReleaseChangelogCatalog {
 
     val RELEASES: List<ReleaseNoteEntry> = listOf(
         ReleaseNoteEntry(
+            versionName = "1.9.0-beta.1",
+            minVersionCode = 28,
+            headline = "v1.9.0-beta.1 — Encrypted Custom Fields, Multiple Websites, Separate Email, Preset App Icon Colors, Monochrome Icon Fix & Default Landing Tab",
+            highlights = listOf(
+                ReleaseHighlight(
+                    title = "Separate Username & Email, Multiple Websites & Custom Fields (#35)",
+                    description = "Store separate Username and Email fields (with smart Autofill field routing), up to 20 Website URLs per entry (all matched by Autofill & launchable with the 45s grace window), and up to 50 AES-256-GCM encrypted Custom Fields (Text, Hidden, Date with calendar picker, Phone) on both Passwords and API Keys.",
+                    icon = ReleaseHighlightIcon.SECURITY
+                ),
+                ReleaseHighlight(
+                    title = "Full Round-Trip Portability for Custom Fields & Multiple URLs (#35)",
+                    description = "All new fields round-trip losslessly across encrypted .bin backups, KeePass .kdbx import/export (inner-encrypted Hidden fields & KP2A_URL_*), Bitwarden JSON, AliasVault (.avux/CXF), Bitwarden CSV, and Printable PDF Emergency Sheets.",
+                    icon = ReleaseHighlightIcon.IMPORT_BACKUP
+                ),
+                ReleaseHighlight(
+                    title = "Adaptive Monochrome Icon Fix & 8 Preset App Icon Colors (#43, #41)",
+                    description = "Replaced the launcher icon with pure-vector artwork and a clean transparent Material You monochrome layer (fixing solid-block themed icons), plus 8 selectable preset icon colors in Settings → Appearance including Rose Pink and Obsidian Dark Pink.",
+                    icon = ReleaseHighlightIcon.DRAG_ORDER
+                ),
+                ReleaseHighlight(
+                    title = "Configurable Default Tab After Unlock (#16)",
+                    description = "Choose whether AIPOS opens straight to Home, Passwords, or API Keys after unlocking via Settings → Appearance (backed up with your encrypted app settings).",
+                    icon = ReleaseHighlightIcon.UPDATES
+                )
+            )
+        ),
+        ReleaseNoteEntry(
             versionName = "1.8.0",
             minVersionCode = 27,
             headline = "v1.8.0 Stable — KeePass (.kdbx) Import & Export, CSV Export, AliasVault, Printable PDF Backup, Passphrase Generator & Autofill Hardening",

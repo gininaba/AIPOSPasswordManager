@@ -9,6 +9,8 @@ import android.graphics.pdf.PdfDocument
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.VaultCustomField
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -24,6 +26,7 @@ data class PdfExportOptions(
     val includeApiKeys: Boolean = true,
     val includePasskeySummary: Boolean = true,
     val includeNotes: Boolean = true,
+    val includeCustomFields: Boolean = true,
     val includeTotpSecrets: Boolean = true,
     val includeTotpQrCodes: Boolean = true
 ) {
@@ -38,7 +41,10 @@ data class PdfPasswordItem(
     val password: String,
     val url: String,
     val notes: String,
-    val totpSecret: String?
+    val totpSecret: String?,
+    val email: String = "",
+    val additionalUrls: List<String> = emptyList(),
+    val customFields: List<VaultCustomField> = emptyList()
 )
 
 data class PdfApiKeyItem(
@@ -46,7 +52,8 @@ data class PdfApiKeyItem(
     val service: String,
     val categoryName: String?,
     val apiKey: String,
-    val notes: String
+    val notes: String,
+    val customFields: List<VaultCustomField> = emptyList()
 )
 
 data class PdfPasskeySummaryItem(
@@ -78,7 +85,8 @@ object EmergencyPdfPayloadBuilder {
             data.passwords.map { item ->
                 item.copy(
                     notes = if (options.includeNotes) item.notes else "",
-                    totpSecret = if (options.includeTotpSecrets) item.totpSecret?.takeIf { it.isNotBlank() } else null
+                    totpSecret = if (options.includeTotpSecrets) item.totpSecret?.takeIf { it.isNotBlank() } else null,
+                    customFields = if (options.includeCustomFields) item.customFields else emptyList()
                 )
             }
         } else {
@@ -88,7 +96,8 @@ object EmergencyPdfPayloadBuilder {
         val apiKeys = if (options.includeApiKeys) {
             data.apiKeys.map { item ->
                 item.copy(
-                    notes = if (options.includeNotes) item.notes else ""
+                    notes = if (options.includeNotes) item.notes else "",
+                    customFields = if (options.includeCustomFields) item.customFields else emptyList()
                 )
             }
         } else {
@@ -310,8 +319,9 @@ object EmergencyPdfExporter {
                     cursorY += 20f
                 } else {
                     for (entry in data.passwords) {
+                        val qrAccount = entry.username.ifBlank { entry.email }
                         val qrUri = if (options.includeTotpSecrets && options.includeTotpQrCodes && !entry.totpSecret.isNullOrBlank()) {
-                            EmergencyPdfPayloadBuilder.buildTotpUri(entry.title, entry.username, entry.totpSecret)
+                            EmergencyPdfPayloadBuilder.buildTotpUri(entry.title, qrAccount, entry.totpSecret)
                         } else {
                             null
                         }
@@ -334,14 +344,33 @@ object EmergencyPdfExporter {
                         if (entry.username.isNotBlank()) {
                             fieldLayouts.add("Username" to buildLayout(entry.username, bodyPaint, textColWidth - 66))
                         }
+                        if (entry.email.isNotBlank()) {
+                            fieldLayouts.add("Email" to buildLayout(entry.email, bodyPaint, textColWidth - 66))
+                        }
                         if (entry.password.isNotEmpty()) {
                             fieldLayouts.add("Password" to buildLayout(entry.password, monoPaint, textColWidth - 66))
                         }
-                        if (entry.url.isNotBlank()) {
-                            fieldLayouts.add("URL" to buildLayout(entry.url, bodyPaint, textColWidth - 66))
+                        val allUrls = buildList {
+                            if (entry.url.isNotBlank()) add(entry.url.trim())
+                            entry.additionalUrls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { extra ->
+                                if (none { it.equals(extra, ignoreCase = true) }) add(extra)
+                            }
+                        }
+                        if (allUrls.isNotEmpty()) {
+                            fieldLayouts.add(
+                                (if (allUrls.size > 1) "Websites" else "URL") to
+                                    buildLayout(allUrls.joinToString("\n"), bodyPaint, textColWidth - 66)
+                            )
                         }
                         if (!entry.totpSecret.isNullOrBlank()) {
                             fieldLayouts.add("2FA Secret" to buildLayout(entry.totpSecret, monoPaint, textColWidth - 66))
+                        }
+                        if (entry.customFields.isNotEmpty()) {
+                            for (cf in entry.customFields) {
+                                val paint = if (cf.type == CustomFieldType.HIDDEN) monoPaint else bodyPaint
+                                val labelText = cf.label.trim().take(12).ifEmpty { "Field" }
+                                fieldLayouts.add(labelText to buildLayout(cf.value, paint, textColWidth - 66))
+                            }
                         }
                         val notesLayout = if (entry.notes.isNotBlank()) {
                             buildLayout(entry.notes, bodyPaint, (CONTENT_WIDTH - innerPad * 2f).toInt())
@@ -443,11 +472,19 @@ object EmergencyPdfExporter {
                         }
                         val titleLayout = buildLayout(headerLine, itemTitlePaint, textWidth)
                         val keyLayout = buildLayout(key.apiKey, monoPaint, textWidth - 66)
+                        val customFieldLayouts = key.customFields.map { cf ->
+                            val paint = if (cf.type == CustomFieldType.HIDDEN) monoPaint else bodyPaint
+                            val labelText = cf.label.trim().take(12).ifEmpty { "Field" }
+                            labelText to buildLayout(cf.value, paint, textWidth - 66)
+                        }
                         val notesLayout = if (key.notes.isNotBlank()) {
                             buildLayout(key.notes, bodyPaint, textWidth)
                         } else null
 
-                        val baseHeight = innerPad * 2f + titleLayout.height + 6f + keyLayout.height + 4f
+                        var baseHeight = innerPad * 2f + titleLayout.height + 6f + keyLayout.height + 4f
+                        for ((_, cfLayout) in customFieldLayouts) {
+                            baseHeight += cfLayout.height + 4f
+                        }
                         val notesFitInCard = notesLayout != null &&
                             (baseHeight + notesLayout.height + 16f) <= (PAGE_HEIGHT - MARGIN_TOP - MARGIN_BOTTOM)
                         val cardHeight = if (notesFitInCard) {
@@ -470,6 +507,11 @@ object EmergencyPdfExporter {
                         c.drawText("API Key:", MARGIN_X + innerPad, y + 9f, labelPaint)
                         drawLayout(c, keyLayout, MARGIN_X + innerPad + 64f, y)
                         y += keyLayout.height + 4f
+                        for ((cfLabel, cfLayout) in customFieldLayouts) {
+                            c.drawText("$cfLabel:", MARGIN_X + innerPad, y + 9f, labelPaint)
+                            drawLayout(c, cfLayout, MARGIN_X + innerPad + 64f, y)
+                            y += cfLayout.height + 4f
+                        }
 
                         if (notesFitInCard) {
                             c.drawText("Notes:", MARGIN_X + innerPad, y + 9f, labelPaint)

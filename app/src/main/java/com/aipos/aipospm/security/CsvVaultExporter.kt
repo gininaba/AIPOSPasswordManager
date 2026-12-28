@@ -1,5 +1,7 @@
 package com.aipos.aipospm.security
 
+import com.aipos.aipospm.data.VaultCustomField
+
 /**
  * Decrypted password entry snapshot for portable exports (.csv and .kdbx).
  * Kept strictly in volatile RAM for the duration of a single export operation.
@@ -12,7 +14,10 @@ data class PortablePasswordRecord(
     val url: String,
     val notes: String,
     val isFavorite: Boolean,
-    val totpSecret: String?
+    val totpSecret: String?,
+    val email: String = "",
+    val additionalUrls: List<String> = emptyList(),
+    val customFields: List<VaultCustomField> = emptyList()
 )
 
 /**
@@ -23,7 +28,8 @@ data class PortableApiKeyRecord(
     val categoryName: String?,
     val apiKey: String,
     val notes: String,
-    val isFavorite: Boolean
+    val isFavorite: Boolean,
+    val customFields: List<VaultCustomField> = emptyList()
 )
 
 /**
@@ -53,10 +59,29 @@ object CsvVaultExporter {
         sb.append(HEADER_LINE).append(CRLF)
 
         for (entry in passwords) {
+            val effectiveUsername = entry.username.ifBlank { entry.email }
             val totpUri = entry.totpSecret
                 ?.takeIf { it.isNotBlank() }
-                ?.let { EmergencyPdfPayloadBuilder.buildTotpUri(entry.title, entry.username, it) }
+                ?.let { EmergencyPdfPayloadBuilder.buildTotpUri(entry.title, effectiveUsername, it) }
                 .orEmpty()
+            val allUrls = buildList {
+                if (entry.url.isNotBlank()) add(entry.url.trim())
+                entry.additionalUrls.map { it.trim() }.filter { it.isNotEmpty() }.forEach { extra ->
+                    if (none { it.equals(extra, ignoreCase = true) }) add(extra)
+                }
+            }
+            val fieldLines = buildList {
+                if (entry.username.isNotBlank() && entry.email.isNotBlank() &&
+                    !entry.username.trim().equals(entry.email.trim(), ignoreCase = true)
+                ) {
+                    add("Email: ${entry.email.trim()}")
+                }
+                for (cf in entry.customFields) {
+                    val label = cf.label.trim().ifEmpty { "Custom Field" }.replace('\n', ' ').replace('\r', ' ')
+                    val value = cf.value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+                    add("$label: $value")
+                }
+            }
             appendRow(
                 sb = sb,
                 folder = entry.categoryName.orEmpty(),
@@ -64,10 +89,10 @@ object CsvVaultExporter {
                 type = "login",
                 name = entry.title,
                 notes = entry.notes,
-                fields = "",
+                fields = fieldLines.joinToString("\n"),
                 reprompt = "",
-                loginUri = entry.url,
-                loginUsername = entry.username,
+                loginUri = allUrls.joinToString(","),
+                loginUsername = effectiveUsername,
                 loginPassword = entry.password,
                 loginTotp = totpUri
             )
@@ -75,6 +100,11 @@ object CsvVaultExporter {
 
         for (key in apiKeys) {
             val folder = key.categoryName?.trim()?.takeIf { it.isNotEmpty() } ?: "API Keys"
+            val fieldLines = key.customFields.map { cf ->
+                val label = cf.label.trim().ifEmpty { "Custom Field" }.replace('\n', ' ').replace('\r', ' ')
+                val value = cf.value.replace("\r\n", " ").replace('\n', ' ').replace('\r', ' ')
+                "$label: $value"
+            }
             appendRow(
                 sb = sb,
                 folder = folder,
@@ -82,7 +112,7 @@ object CsvVaultExporter {
                 type = "login",
                 name = key.title,
                 notes = key.notes,
-                fields = "",
+                fields = fieldLines.joinToString("\n"),
                 reprompt = "",
                 loginUri = "",
                 loginUsername = "",

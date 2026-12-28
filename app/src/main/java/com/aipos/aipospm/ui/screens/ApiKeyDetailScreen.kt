@@ -62,6 +62,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import com.aipos.aipospm.security.ClipboardHelper
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.CustomFieldsDetailCard
 import com.aipos.aipospm.ui.components.FullScreenNotesDialog
 import com.aipos.aipospm.ui.components.NotesDialogMode
 import com.aipos.aipospm.ui.theme.semanticColors
@@ -366,6 +367,19 @@ fun ApiKeyDetailScreen(
                             }
                         }
                     }
+                }
+
+                if (uiState.decryptedCustomFields.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    CustomFieldsDetailCard(
+                        fields = uiState.decryptedCustomFields,
+                        onCopyField = { label, value ->
+                            ClipboardHelper.copyAndScheduleClear(context, label, value)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("$label copied (clears in 30s)")
+                            }
+                        }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

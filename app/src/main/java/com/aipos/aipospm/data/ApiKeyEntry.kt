@@ -27,8 +27,15 @@ data class ApiKeyEntry(
     @ColumnInfo(defaultValue = "")
     val encryptedNotes: String = "",
     @ColumnInfo(defaultValue = "")
-    val notesIv: String = ""
+    val notesIv: String = "",
+    @ColumnInfo(defaultValue = "")
+    val encryptedCustomFields: String = "",
+    @ColumnInfo(defaultValue = "")
+    val customFieldsIv: String = ""
 ) {
     val hasNotes: Boolean
         get() = encryptedNotes.isNotBlank() || notes.isNotBlank()
+
+    val hasCustomFields: Boolean
+        get() = encryptedCustomFields.isNotBlank() && customFieldsIv.isNotBlank()
 }

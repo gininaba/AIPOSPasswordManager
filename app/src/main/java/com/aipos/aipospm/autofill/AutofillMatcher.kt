@@ -83,11 +83,30 @@ object AutofillMatcher {
     )
 
     /**
-     * Returns true when an entry contains at least a username or an encrypted password
+     * Returns true when an entry contains at least a username, email, or an encrypted password
      * (filters out Note-only vault entries from autofill suggestions).
      */
     fun isFillableCredential(entry: PasswordEntry): Boolean {
-        return entry.username.isNotBlank() || entry.encryptedPassword.isNotBlank()
+        return entry.username.isNotBlank() || entry.email.isNotBlank() || entry.encryptedPassword.isNotBlank()
+    }
+
+    /**
+     * Selects the best login identifier to fill for a credential entry (#35):
+     * - When both [username] and [email] are set, fills [email] on email-specific fields
+     *   and [username] on generic username fields.
+     * - When only one is populated, always falls back to whichever is non-blank.
+     */
+    fun resolveLoginIdentifierForField(
+        username: String,
+        email: String,
+        prefersEmail: Boolean
+    ): String {
+        val cleanUser = username.trim()
+        val cleanEmail = email.trim()
+        if (cleanUser.isNotEmpty() && cleanEmail.isNotEmpty()) {
+            return if (prefersEmail) cleanEmail else cleanUser
+        }
+        return cleanUser.ifEmpty { cleanEmail }
     }
 
     /**
@@ -237,27 +256,30 @@ object AutofillMatcher {
     ): Int {
         if (!isFillableCredential(entry)) return 0
 
-        val entryAndroidPkg = extractAndroidAppPackage(entry.url)
-        val entryUrlDomain = extractCleanDomain(entry.url)
+        val allEntryUrls = entry.allUrls
+        val entryAndroidPkgs = allEntryUrls.mapNotNull { extractAndroidAppPackage(it) }
+        val entryUrlDomains = allEntryUrls.map { extractCleanDomain(it) }.filter { it.isNotBlank() }
         val entryTitleClean = entry.title.lowercase(Locale.ROOT).trim()
         val normalizedTargetPkg = packageName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
 
         var bestScore = 0
 
-        // 0. Exact androidapp://<package> match (independent of localized app titles, e.g. German "Einstellungen")
-        if (entryAndroidPkg != null && normalizedTargetPkg != null && entryAndroidPkg == normalizedTargetPkg) {
+        // 0. Exact androidapp://<package> match across primary or additional URLs
+        if (normalizedTargetPkg != null && entryAndroidPkgs.any { it == normalizedTargetPkg }) {
             bestScore = maxOf(bestScore, 100)
         }
 
-        // 1. Web Domain Matching
+        // 1. Web Domain Matching across primary and all additional URLs (#35)
         if (!webDomain.isNullOrBlank()) {
             val targetCleanDomain = extractCleanDomain(webDomain)
 
-            if (entryUrlDomain.isNotBlank() && targetCleanDomain.isNotBlank()) {
-                if (entryUrlDomain == targetCleanDomain) {
-                    bestScore = maxOf(bestScore, 100)
-                } else if (entryUrlDomain.endsWith(".$targetCleanDomain") || targetCleanDomain.endsWith(".$entryUrlDomain")) {
-                    bestScore = maxOf(bestScore, 85)
+            if (targetCleanDomain.isNotBlank()) {
+                for (entryUrlDomain in entryUrlDomains) {
+                    if (entryUrlDomain == targetCleanDomain) {
+                        bestScore = maxOf(bestScore, 100)
+                    } else if (entryUrlDomain.endsWith(".$targetCleanDomain") || targetCleanDomain.endsWith(".$entryUrlDomain")) {
+                        bestScore = maxOf(bestScore, 85)
+                    }
                 }
             }
 
@@ -285,7 +307,7 @@ object AutofillMatcher {
                 }
             }
 
-            if (entryUrlDomain.isNotBlank()) {
+            for (entryUrlDomain in entryUrlDomains) {
                 val baseEntryDomain = entryUrlDomain.substringBefore('.')
                 if (baseEntryDomain == token || entryUrlDomain.contains(token)) {
                     bestScore = maxOf(bestScore, 70)
@@ -302,7 +324,7 @@ object AutofillMatcher {
      *
      * Verified contexts:
      * - Any trusted browser request carrying a webDomain (matched against web URLs/domains)
-     * - An entry whose URL is explicitly `androidapp://<packageName>`
+     * - An entry where any configured URL is explicitly `androidapp://<packageName>`
      * - An explicit user-approved `(entryId|packageName)` trust link in [trustedAppLinks]
      */
     fun classifyMatchTrust(
@@ -317,7 +339,7 @@ object AutofillMatcher {
         val cleanPkg = packageName?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotBlank() }
             ?: return MatchTrustLevel.UNVERIFIED_APP_HEURISTIC
 
-        if (extractAndroidAppPackage(entry.url) == cleanPkg) {
+        if (entry.allUrls.any { extractAndroidAppPackage(it) == cleanPkg }) {
             return MatchTrustLevel.VERIFIED
         }
         if ("${entry.id}|$cleanPkg" in trustedAppLinks) {

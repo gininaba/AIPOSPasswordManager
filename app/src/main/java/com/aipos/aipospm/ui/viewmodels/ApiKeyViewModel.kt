@@ -7,7 +7,9 @@ import androidx.room.withTransaction
 import com.aipos.aipospm.data.ApiKeyEntry
 import com.aipos.aipospm.data.AppDatabase
 import com.aipos.aipospm.data.CategoryType
+import com.aipos.aipospm.data.EntryFieldCodec
 import com.aipos.aipospm.data.SortOption
+import com.aipos.aipospm.data.VaultCustomField
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.CryptoManager
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,7 @@ data class ApiKeyUiState(
     val selectedApiKey: ApiKeyEntry? = null,
     val decryptedApiKey: String = "",
     val decryptedNotes: String = "",
+    val decryptedCustomFields: List<VaultCustomField> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
     val saveSuccess: Boolean = false
@@ -203,14 +206,25 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
         notes: String,
         categoryId: Int?,
         isFavorite: Boolean,
-        icon: String? = null
+        icon: String? = null,
+        customFields: List<VaultCustomField> = emptyList()
     ) {
         viewModelScope.launch {
             try {
-                val (encrypted, iv, encryptedNotesPair) = withContext(Dispatchers.Default) {
+                data class EncryptedApiFields(
+                    val encrypted: String,
+                    val iv: String,
+                    val notesEnc: String,
+                    val notesIv: String,
+                    val cfEnc: String,
+                    val cfIv: String
+                )
+                val encFields = withContext(Dispatchers.Default) {
                     val (enc, keyIv) = cryptoManager.encrypt(apiKey)
                     val notesPair = cryptoManager.encryptOptional(notes)
-                    Triple(enc, keyIv, notesPair)
+                    val encodedCf = EntryFieldCodec.encodeCustomFields(customFields)
+                    val cfPair = cryptoManager.encryptOptional(encodedCf)
+                    EncryptedApiFields(enc, keyIv, notesPair.first, notesPair.second, cfPair.first, cfPair.second)
                 }
                 val existing = if (id != null && id > 0) {
                     val selected = _uiState.value.selectedApiKey
@@ -228,8 +242,8 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
                 val entry = ApiKeyEntry(
                     id = id ?: 0,
                     serviceName = serviceName,
-                    encryptedApiKey = encrypted,
-                    iv = iv,
+                    encryptedApiKey = encFields.encrypted,
+                    iv = encFields.iv,
                     notes = "",
                     categoryId = categoryId,
                     isFavorite = isFavorite,
@@ -237,8 +251,10 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
                     updatedAt = now,
                     customOrder = customOrder,
                     icon = icon,
-                    encryptedNotes = encryptedNotesPair.first,
-                    notesIv = encryptedNotesPair.second
+                    encryptedNotes = encFields.notesEnc,
+                    notesIv = encFields.notesIv,
+                    encryptedCustomFields = encFields.cfEnc,
+                    customFieldsIv = encFields.cfIv
                 )
                 if (id != null) {
                     apiKeyDao.updateApiKey(entry)
@@ -260,7 +276,7 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
         loadJob = viewModelScope.launch {
             apiKeyDao.getApiKeyById(id).collect { entry ->
                 if (entry != null) {
-                    val (decrypted, decryptedNotes) = withContext(Dispatchers.Default) {
+                    val (decrypted, decryptedNotes, decryptedCustomFields) = withContext(Dispatchers.Default) {
                         val key = try {
                             cryptoManager.decrypt(entry.encryptedApiKey, entry.iv)
                         } catch (_: Exception) {
@@ -271,12 +287,20 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
                         } catch (_: Exception) {
                             "*** Decryption failed ***"
                         }
-                        key to notes
+                        val customFields = if (entry.hasCustomFields) {
+                            try {
+                                EntryFieldCodec.decodeCustomFields(
+                                    cryptoManager.decryptOptional(entry.encryptedCustomFields, entry.customFieldsIv)
+                                )
+                            } catch (_: Exception) { emptyList() }
+                        } else emptyList()
+                        Triple(key, notes, customFields)
                     }
                     _uiState.value = _uiState.value.copy(
                         selectedApiKey = entry,
                         decryptedApiKey = decrypted,
                         decryptedNotes = decryptedNotes,
+                        decryptedCustomFields = decryptedCustomFields,
                         isLoading = false
                     )
                 } else {
@@ -284,6 +308,7 @@ class ApiKeyViewModel(application: Application) : AndroidViewModel(application) 
                         selectedApiKey = null,
                         decryptedApiKey = "",
                         decryptedNotes = "",
+                        decryptedCustomFields = emptyList(),
                         isLoading = false
                     )
                 }

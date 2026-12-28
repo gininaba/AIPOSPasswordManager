@@ -193,7 +193,11 @@ class AiposCredentialProviderService : CredentialProviderService() {
                                 packageName = targetPackage
                             ).filter { entry ->
                                 entry.encryptedPassword.isNotBlank() &&
-                                    (option.allowedUserIds.isEmpty() || entry.username in option.allowedUserIds)
+                                    (
+                                        option.allowedUserIds.isEmpty() ||
+                                            entry.username in option.allowedUserIds ||
+                                            (entry.email.isNotBlank() && entry.email in option.allowedUserIds)
+                                        )
                             }
 
                             val keyIcon = Icon.createWithResource(
@@ -213,7 +217,7 @@ class AiposCredentialProviderService : CredentialProviderService() {
                                     PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                                 )
 
-                                val username = entry.username.ifBlank { entry.title }
+                                val username = entry.displayIdentifier.ifBlank { entry.title }
                                 val passwordEntry = PasswordCredentialEntry.Builder(
                                     context = this@AiposCredentialProviderService,
                                     username = username,

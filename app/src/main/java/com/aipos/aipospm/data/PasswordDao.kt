@@ -17,7 +17,19 @@ interface PasswordDao {
     @Query("SELECT * FROM passwords WHERE isDeleted = 0 ORDER BY updatedAt DESC")
     suspend fun getActivePasswordsList(): List<PasswordEntry>
 
-    @Query("SELECT * FROM passwords WHERE isDeleted = 0 AND (title LIKE '%' || :query || '%' OR username LIKE '%' || :query || '%') ORDER BY updatedAt DESC")
+    @Query(
+        """
+        SELECT * FROM passwords
+        WHERE isDeleted = 0 AND (
+            title LIKE '%' || :query || '%' OR
+            username LIKE '%' || :query || '%' OR
+            email LIKE '%' || :query || '%' OR
+            url LIKE '%' || :query || '%' OR
+            additionalUrlsJson LIKE '%' || :query || '%'
+        )
+        ORDER BY updatedAt DESC
+        """
+    )
     fun searchPasswords(query: String): Flow<List<PasswordEntry>>
 
     @Query("SELECT * FROM passwords WHERE id = :id")

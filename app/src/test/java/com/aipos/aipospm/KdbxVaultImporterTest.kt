@@ -12,6 +12,7 @@ import app.keemobile.kotpass.models.EntryFields
 import app.keemobile.kotpass.models.EntryValue
 import app.keemobile.kotpass.models.Group
 import app.keemobile.kotpass.models.Meta
+import com.aipos.aipospm.data.CustomFieldType
 import com.aipos.aipospm.security.KdbxCredentialsRequiredException
 import com.aipos.aipospm.security.KdbxHeaderSafetyValidator
 import com.aipos.aipospm.security.KdbxVaultImporter
@@ -160,8 +161,11 @@ class KdbxVaultImporterTest {
         assertEquals("https://github.com", github.url)
         assertEquals("Work", github.categoryName)
         assertEquals("JBSWY3DPEHPK3PXP", github.totpSecret)
-        assertTrue(github.notes.contains("Primary account"))
-        assertTrue(github.notes.contains("Recovery Hint: Blue notebook"))
+        assertEquals("Primary account", github.notes)
+        assertEquals(1, github.customFields.size)
+        assertEquals("Recovery Hint", github.customFields[0].label)
+        assertEquals("Blue notebook", github.customFields[0].value)
+        assertEquals(CustomFieldType.TEXT, github.customFields[0].type)
 
         val bank = bundle.entries.first { it.title == "MyBank" }
         assertEquals("Work / Banking", bank.categoryName)

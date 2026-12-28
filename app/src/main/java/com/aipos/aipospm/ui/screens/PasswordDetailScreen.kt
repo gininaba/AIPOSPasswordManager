@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -81,6 +82,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.aipos.aipospm.security.PasswordStrengthEvaluator
 import com.aipos.aipospm.security.TotpHelper
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.CustomFieldsDetailCard
 import com.aipos.aipospm.ui.components.FullScreenNotesDialog
 import com.aipos.aipospm.ui.components.NotesDialogMode
 import com.aipos.aipospm.ui.theme.semanticColors
@@ -350,9 +352,10 @@ fun PasswordDetailScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
-                                if (entry.url.isNotEmpty()) {
+                                val headerUrl = entry.allUrls.firstOrNull().orEmpty()
+                                if (headerUrl.isNotEmpty()) {
                                     Text(
-                                        text = entry.url,
+                                        text = headerUrl,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                                     )
@@ -402,13 +405,29 @@ fun PasswordDetailScreen(
                 if (entry.username.isNotBlank()) {
                     Spacer(modifier = Modifier.height(16.dp))
                     DetailField(
-                        label = "Username / Email",
+                        label = if (entry.email.isNotBlank()) "Username" else "Username / Email",
                         value = entry.username,
                         icon = Icons.Default.Person,
                         onCopy = {
                             ClipboardHelper.copyAndScheduleClear(context, "Username", entry.username)
                             scope.launch {
                                 snackbarHostState.showSnackbar("Username copied (clears in 30s)")
+                            }
+                        }
+                    )
+                }
+
+                // Separate Email (only shown when non-blank, #35)
+                if (entry.email.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(if (entry.username.isNotBlank()) 12.dp else 16.dp))
+                    DetailField(
+                        label = "Email",
+                        value = entry.email,
+                        icon = Icons.Default.Email,
+                        onCopy = {
+                            ClipboardHelper.copyAndScheduleClear(context, "Email", entry.email)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Email copied (clears in 30s)")
                             }
                         }
                     )
@@ -682,21 +701,27 @@ fun PasswordDetailScreen(
                     }
                 }
 
-                if (entry.url.isNotEmpty()) {
+                val allEntryUrls = entry.allUrls
+                allEntryUrls.forEachIndexed { urlIdx, rawEntryUrl ->
                     Spacer(modifier = Modifier.height(12.dp))
+                    val urlLabel = when {
+                        allEntryUrls.size == 1 -> "Website URL"
+                        urlIdx == 0 -> "Primary Website"
+                        else -> "Website ${urlIdx + 1}"
+                    }
                     DetailField(
-                        label = "Website URL",
-                        value = entry.url,
+                        label = urlLabel,
+                        value = rawEntryUrl,
                         icon = Icons.Default.Language,
                         onCopy = {
-                            ClipboardHelper.copyAndScheduleClear(context, "Website URL", entry.url)
+                            ClipboardHelper.copyAndScheduleClear(context, urlLabel, rawEntryUrl)
                             scope.launch {
                                 snackbarHostState.showSnackbar("URL copied (clears in 30s)")
                             }
                         },
                         onAction = {
                             try {
-                                val trimmedUrl = entry.url.trim()
+                                val trimmedUrl = rawEntryUrl.trim()
                                 val formattedUrl = if (!trimmedUrl.contains("://")) {
                                     "https://$trimmedUrl"
                                 } else {
@@ -737,6 +762,19 @@ fun PasswordDetailScreen(
                         },
                         actionIcon = Icons.AutoMirrored.Filled.OpenInNew,
                         actionDescription = "Open in Browser"
+                    )
+                }
+
+                if (uiState.decryptedCustomFields.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    CustomFieldsDetailCard(
+                        fields = uiState.decryptedCustomFields,
+                        onCopyField = { label, value ->
+                            ClipboardHelper.copyAndScheduleClear(context, label, value)
+                            scope.launch {
+                                snackbarHostState.showSnackbar("$label copied (clears in 30s)")
+                            }
+                        }
                     )
                 }
 

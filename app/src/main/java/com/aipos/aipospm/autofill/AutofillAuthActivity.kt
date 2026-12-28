@@ -127,6 +127,7 @@ class AutofillAuthActivity : FragmentActivity() {
         const val EXTRA_WEB_DOMAIN = "com.aipos.aipospm.autofill.WEB_DOMAIN"
         const val EXTRA_TARGET_PACKAGE = "com.aipos.aipospm.autofill.TARGET_PACKAGE"
         const val EXTRA_PREFILL_USERNAME = "com.aipos.aipospm.autofill.PREFILL_USERNAME"
+        const val EXTRA_PREFERS_EMAIL = "com.aipos.aipospm.autofill.PREFERS_EMAIL"
         const val EXTRA_ENTRY_TITLE = "com.aipos.aipospm.autofill.ENTRY_TITLE"
         const val EXTRA_ENTRY_USERNAME = "com.aipos.aipospm.autofill.ENTRY_USERNAME"
 
@@ -142,6 +143,7 @@ class AutofillAuthActivity : FragmentActivity() {
             webDomain: String? = null,
             targetPackageName: String? = null,
             prefillUsername: String? = null,
+            prefersEmail: Boolean = false,
             entryTitle: String? = null,
             entryUsername: String? = null,
             requestCode: Int
@@ -161,6 +163,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 putExtra(EXTRA_WEB_DOMAIN, webDomain)
                 putExtra(EXTRA_TARGET_PACKAGE, targetPackageName)
                 putExtra(EXTRA_PREFILL_USERNAME, prefillUsername)
+                putExtra(EXTRA_PREFERS_EMAIL, prefersEmail)
                 putExtra(EXTRA_ENTRY_TITLE, entryTitle)
                 putExtra(EXTRA_ENTRY_USERNAME, entryUsername)
             }
@@ -209,6 +212,7 @@ class AutofillAuthActivity : FragmentActivity() {
         var webDomain = intent.getStringExtra(EXTRA_WEB_DOMAIN)
         var targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE)
         val prefillUsername = intent.getStringExtra(EXTRA_PREFILL_USERNAME).orEmpty()
+        var prefersEmail = intent.getBooleanExtra(EXTRA_PREFERS_EMAIL, false)
         val entryTitleHint = intent.getStringExtra(EXTRA_ENTRY_TITLE)
         val entryUsernameHint = intent.getStringExtra(EXTRA_ENTRY_USERNAME)
 
@@ -227,6 +231,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 confirmPasswordId = parsed.confirmPasswordId
                 otpFieldIds = parsed.otpFieldIds
                 singleCharOtpBoxIndex = parsed.singleCharOtpBoxIndex ?: 0
+                prefersEmail = parsed.usernamePrefersEmail
                 if (webDomain.isNullOrBlank()) webDomain = parsed.webDomain
                 if (targetPackage.isNullOrBlank()) targetPackage = parsed.packageName
             }
@@ -255,6 +260,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     targetPackage = targetPackage,
                     defaultSaveTitle = defaultSaveTitle,
                     prefillUsername = prefillUsername,
+                    prefersEmail = prefersEmail,
                     canFillPassword = passwordId != null,
                     usernameId = usernameId,
                     passwordId = passwordId,
@@ -269,7 +275,7 @@ class AutofillAuthActivity : FragmentActivity() {
                         if (isOtpOnlyFlow && otpFieldIds.isNotEmpty()) {
                             fulfillOtp(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage)
                         } else {
-                            fulfillAutofill(entry, usernameId, passwordId, webDomain, targetPackage, prefillUsername)
+                            fulfillAutofill(entry, usernameId, passwordId, webDomain, targetPackage, prefillUsername, prefersEmail)
                         }
                     },
                     onUseGeneratedPassword = { title, username, password ->
@@ -321,6 +327,7 @@ class AutofillAuthActivity : FragmentActivity() {
         targetPackage: String?,
         defaultSaveTitle: String,
         prefillUsername: String,
+        prefersEmail: Boolean,
         canFillPassword: Boolean,
         usernameId: AutofillId?,
         passwordId: AutofillId?,
@@ -378,7 +385,7 @@ class AutofillAuthActivity : FragmentActivity() {
                                 } else if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                                     fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                 } else {
-                                    fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername)
+                                    fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername, prefersEmail = prefersEmail)
                                 }
                             } else {
                                 onDismiss()
@@ -420,7 +427,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     } else if (initialMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                         fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = fromRealAuth)
                     } else {
-                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth, prefillUsername = prefillUsername)
+                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = fromRealAuth, prefillUsername = prefillUsername, prefersEmail = prefersEmail)
                     }
                 } else {
                     withContext(Dispatchers.Main) { onDismiss() }
@@ -496,7 +503,9 @@ class AutofillAuthActivity : FragmentActivity() {
             else allPasswords.filter {
                 it.title.contains(searchQuery, ignoreCase = true) ||
                     it.username.contains(searchQuery, ignoreCase = true) ||
-                    it.url.contains(searchQuery, ignoreCase = true)
+                    it.email.contains(searchQuery, ignoreCase = true) ||
+                    it.url.contains(searchQuery, ignoreCase = true) ||
+                    it.additionalUrlsJson.contains(searchQuery, ignoreCase = true)
             }
         }
 
@@ -582,7 +591,7 @@ class AutofillAuthActivity : FragmentActivity() {
                                                     } else if (currentMode == MODE_FILL_OTP && otpFieldIds.isNotEmpty()) {
                                                         fulfillOtpSuspend(entry, otpFieldIds, singleCharOtpBoxIndex, webDomain, targetPackage, fromRealAuth = true)
                                                     } else {
-                                                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true)
+                                                        fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername, prefersEmail = prefersEmail)
                                                     }
                                                 } else {
                                                     onDismiss()
@@ -609,7 +618,7 @@ class AutofillAuthActivity : FragmentActivity() {
                             }
                             NativeAppTrustConfirmationSection(
                                 entryTitle = entryToTrust.title,
-                                entryUsername = entryToTrust.username,
+                                entryUsername = entryToTrust.displayIdentifier,
                                 appLabel = appLabel,
                                 packageName = pkgName,
                                 onTrustAndFill = {
@@ -1161,7 +1170,7 @@ class AutofillAuthActivity : FragmentActivity() {
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = entry.username.ifBlank { entry.title },
+                        text = entry.displayIdentifier.ifBlank { entry.title },
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -1381,10 +1390,11 @@ class AutofillAuthActivity : FragmentActivity() {
         passwordId: AutofillId?,
         webDomain: String?,
         targetPackage: String?,
-        prefillUsername: String = ""
+        prefillUsername: String = "",
+        prefersEmail: Boolean = false
     ) {
         lifecycleScope.launch {
-            fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername)
+            fulfillAutofillSuspend(entry, usernameId, passwordId, webDomain, targetPackage, fromRealAuth = true, prefillUsername = prefillUsername, prefersEmail = prefersEmail)
         }
     }
 
@@ -1476,7 +1486,8 @@ class AutofillAuthActivity : FragmentActivity() {
         webDomain: String?,
         targetPackage: String?,
         fromRealAuth: Boolean,
-        prefillUsername: String = ""
+        prefillUsername: String = "",
+        prefersEmail: Boolean = false
     ) {
         if (usernameId == null && passwordId == null) {
             withContext(Dispatchers.Main) {
@@ -1507,15 +1518,24 @@ class AutofillAuthActivity : FragmentActivity() {
         val datasetBuilder = Dataset.Builder()
         var hasAnyValue = false
 
-        // On SPA Step 2 forms where #user_email already matches entry.username, avoid re-injecting
+        val resolvedIdentifier = AutofillMatcher.resolveLoginIdentifierForField(
+            username = entry.username,
+            email = entry.email,
+            prefersEmail = prefersEmail
+        )
+
+        // On SPA Step 2 forms where #user_email already matches the entry's identifier, avoid re-injecting
         // usernameId alongside passwordId so React/Vue onChange listeners cannot reset Step 2 (#21).
         val skipRedundantUsername = passwordId != null &&
             !decryptedPassword.isNullOrEmpty() &&
-            prefillUsername.isNotBlank() &&
-            prefillUsername.trim().equals(entry.username.trim(), ignoreCase = true)
+            prefillUsername.isNotBlank() && (
+                prefillUsername.trim().equals(resolvedIdentifier, ignoreCase = true) ||
+                    (entry.username.isNotBlank() && prefillUsername.trim().equals(entry.username.trim(), ignoreCase = true)) ||
+                    (entry.email.isNotBlank() && prefillUsername.trim().equals(entry.email.trim(), ignoreCase = true))
+                )
 
-        if (usernameId != null && entry.username.isNotBlank() && !skipRedundantUsername) {
-            datasetBuilder.setValue(usernameId, AutofillValue.forText(entry.username))
+        if (usernameId != null && resolvedIdentifier.isNotBlank() && !skipRedundantUsername) {
+            datasetBuilder.setValue(usernameId, AutofillValue.forText(resolvedIdentifier))
             hasAnyValue = true
         }
         if (passwordId != null && !decryptedPassword.isNullOrEmpty()) {

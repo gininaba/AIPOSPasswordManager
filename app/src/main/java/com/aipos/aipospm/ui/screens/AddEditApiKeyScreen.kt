@@ -83,7 +83,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import com.aipos.aipospm.data.VaultCustomField
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.CustomFieldsEditorSection
 import com.aipos.aipospm.ui.components.FullScreenNotesDialog
 import com.aipos.aipospm.ui.components.NotesDialogMode
 import androidx.compose.ui.text.input.KeyboardType
@@ -109,6 +111,7 @@ fun AddEditApiKeyScreen(
     var serviceName by rememberSaveable { mutableStateOf("") }
     var apiKey by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var customFields by remember { mutableStateOf<List<VaultCustomField>>(emptyList()) }
     var selectedCategoryId by rememberSaveable { mutableStateOf<Int?>(null) }
     var isFavorite by rememberSaveable { mutableStateOf(false) }
     var keyVisible by remember { mutableStateOf(false) }
@@ -129,13 +132,20 @@ fun AddEditApiKeyScreen(
         }
     }
 
-    LaunchedEffect(uiState.selectedApiKey, uiState.decryptedApiKey, uiState.decryptedNotes, hasLoadedInitialData) {
+    LaunchedEffect(
+        uiState.selectedApiKey,
+        uiState.decryptedApiKey,
+        uiState.decryptedNotes,
+        uiState.decryptedCustomFields,
+        hasLoadedInitialData
+    ) {
         if (isEditing && !hasLoadedInitialData) {
             val entry = uiState.selectedApiKey
             if (entry != null && entry.id == apiKeyId && !uiState.isLoading) {
                 serviceName = entry.serviceName
                 apiKey = uiState.decryptedApiKey
                 notes = uiState.decryptedNotes
+                customFields = uiState.decryptedCustomFields
                 selectedCategoryId = entry.categoryId
                 isFavorite = entry.isFavorite
                 iconId = entry.icon
@@ -549,6 +559,13 @@ fun AddEditApiKeyScreen(
                 )
             }
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            CustomFieldsEditorSection(
+                fields = customFields,
+                onFieldsChange = { customFields = it }
+            )
+
             Spacer(modifier = Modifier.height(24.dp))
 
             Button(
@@ -561,7 +578,8 @@ fun AddEditApiKeyScreen(
                         notes = notes.trim(),
                         categoryId = selectedCategoryId,
                         isFavorite = isFavorite,
-                        icon = iconId
+                        icon = iconId,
+                        customFields = customFields
                     )
                 },
                 modifier = Modifier

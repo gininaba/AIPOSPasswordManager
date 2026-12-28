@@ -1,5 +1,22 @@
 # AIPOS Password Manager — Release Notes
 
+## What's New in v1.9.0-beta.1 (Beta Pre-Release — Custom Fields, Multiple Websites, Separate Email, Preset App Icon Colors, Monochrome Icon Fix & Default Landing Tab)
+
+> **Beta Pre-Release Note:** **v1.9.0-beta.1** (`versionCode = 28`) kicks off the `v1.9.0` milestone—implementing community issues **#35**, **#41**, **#43**, and **#16** with **zero new dependencies**, **zero `INTERNET`, `BLUETOOTH`, or external storage permissions** (`3.53 MiB` R8-optimized release APK), and automatic **Room `v8 → v9`** database migration. Export an encrypted backup from **Settings → Backup & Restore** before upgrading.
+
+- **Separate Username & Email, Multiple Websites & AES-256-GCM Encrypted Custom Fields (#35):**
+  - **Separate Username & Email:** Store optional **Username** and **Email** fields independently on Password entries (existing `username` entries stay untouched during `v8 → v9` migration). When both are set, Android Autofill automatically fills **Email** into email-specific inputs (`type="email"`, `autocomplete="email"`, `AUTOFILL_HINT_EMAIL_ADDRESS`) and **Username** into generic username fields, while falling back to whichever is populated—and Autofill Save preserves both fields without overwriting your username handle.
+  - **Multiple Websites / URLs:** Add up to **20** Website URLs per Password entry (including `androidapp://<package>` URIs). All configured URLs participate in `AutofillMatcher` domain/subdomain/package matching, appear in vault search, and each URL on the Detail screen can be copied or opened directly in your browser with the **45-second `VAULT_URL_LAUNCH` Autofill grace window** (`#40`).
+  - **Encrypted Custom Fields (Passwords & API Keys):** Add, edit, reorder (Move Up/Down), and delete up to **50** structured custom fields per entry across **4 field types** (`Text`, `Hidden`, `Date` with editable input + offline Material 3 calendar picker, and `Phone`). Both labels and values are encrypted together at rest via **AES-256-GCM** (`encryptedCustomFields` + `customFieldsIv`), held strictly in volatile RAM while editing (never written to `savedInstanceState`), wrapped in `IncognitoInputContainer`, and copied via 1-tap sensitive 30-second auto-clear Copy.
+  - **Lossless Round-Trip Portability:** Email, additional websites, and custom fields round-trip across encrypted **`.bin` backups (v9)** (fully backward compatible with v1–v8 backups), **KeePass `.kdbx` import/export** (`Hidden` custom fields stored inside KDBX's inner-encrypted stream + `KP2A_URL_*` extra URLs), **Bitwarden `.json`** (all `login.uris[]` + `fields[]`), **AliasVault `.avux` / FIDO CXF `.json`**, **Bitwarden `.csv`**, and **Printable PDF Emergency Sheets** (with an opt-in **Custom Fields** checkbox).
+- **Pure-Vector Adaptive `<monochrome>` Fix & 8 Preset App Icon Colors (#43, #41):**
+  - Replaced the opaque white-backed raster foreground with pixel-faithful pure `<vector>` artwork and a clean transparent `<monochrome>` layer so Android 13+ Material You **Themed icons** render crisp open-ring + shield geometry without a solid block (`#43`).
+  - Added an **App Icon** visual selector in **Settings → Appearance** backed by `8` `<activity-alias>` launcher presets—**Classic**, **Rose Pink**, **Ocean Blue**, **Emerald**, **Violet**, **Amber** (on clean White), plus **Obsidian** and **Dark Pink** (on `#121212` dark)—persisted and restored with encrypted `AppSettingsBackup` (`#41`).
+- **Configurable Default Tab After Unlock (#16):**
+  - Added **Default Tab After Unlock** (**Home**, **Passwords**, or **API Keys**) in **Settings → Appearance**, persisted locally and included in encrypted `AppSettingsBackup`.
+
+---
+
 ## What's New in v1.8.0 (Stable Release — KeePass `.kdbx` Import & Export, CSV Export, AliasVault, Printable PDF Backup, Passphrase Generator, Full-Screen Notes & Autofill Hardening)
 
 > **Release Summary:** **v1.8.0** is a major stable release consolidating every feature, security guardrail, and community fix from `v1.8.0-beta.1` through `v1.8.0-rc.3`—covering Issues **#21**, **#27**, **#28**, **#29**, **#30**, **#31**, **#34**, **#36**, **#37**, **#40**, and **#42**—while preserving **zero `INTERNET`, `BLUETOOTH`, or external storage permissions** (`3.14 MiB` R8-optimized release APK) and seamless Room v8 upgrade compatibility from `v1.7.0`. Export an encrypted backup from **Settings → Backup & Restore** before upgrading.

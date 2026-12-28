@@ -1230,6 +1230,7 @@ internal fun EmergencyPdfExportDialog(
     var includeApiKeys by remember { mutableStateOf(true) }
     var includePasskeySummary by remember { mutableStateOf(true) }
     var includeNotes by remember { mutableStateOf(true) }
+    var includeCustomFields by remember { mutableStateOf(true) }
     var includeTotpSecrets by remember { mutableStateOf(true) }
     var includeTotpQrCodes by remember { mutableStateOf(true) }
 
@@ -1257,6 +1258,7 @@ internal fun EmergencyPdfExportDialog(
         includeApiKeys = includeApiKeys,
         includePasskeySummary = includePasskeySummary,
         includeNotes = includeNotes,
+        includeCustomFields = includeCustomFields,
         includeTotpSecrets = includeTotpSecrets,
         includeTotpQrCodes = includeTotpSecrets && includeTotpQrCodes
     )
@@ -1339,6 +1341,7 @@ internal fun EmergencyPdfExportDialog(
                     }
                     PdfCheckboxRow("API Keys & Tokens", includeApiKeys) { includeApiKeys = it }
                     PdfCheckboxRow("Encrypted Notes", includeNotes) { includeNotes = it }
+                    PdfCheckboxRow("Custom Fields", includeCustomFields) { includeCustomFields = it }
                     PdfCheckboxRow("Passkeys Inventory (Metadata Only)", includePasskeySummary) {
                         includePasskeySummary = it
                     }

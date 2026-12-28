@@ -33,8 +33,28 @@ data class PasswordEntry(
     @ColumnInfo(defaultValue = "")
     val encryptedNotes: String = "",
     @ColumnInfo(defaultValue = "")
-    val notesIv: String = ""
+    val notesIv: String = "",
+    @ColumnInfo(defaultValue = "")
+    val email: String = "",
+    @ColumnInfo(defaultValue = "")
+    val additionalUrlsJson: String = "",
+    @ColumnInfo(defaultValue = "")
+    val encryptedCustomFields: String = "",
+    @ColumnInfo(defaultValue = "")
+    val customFieldsIv: String = ""
 ) {
     val hasNotes: Boolean
         get() = encryptedNotes.isNotBlank() || notes.isNotBlank()
+
+    val hasCustomFields: Boolean
+        get() = encryptedCustomFields.isNotBlank() && customFieldsIv.isNotBlank()
+
+    val displayIdentifier: String
+        get() = username.ifBlank { email }
+
+    val additionalUrls: List<String>
+        get() = EntryFieldCodec.decodeAdditionalUrls(additionalUrlsJson)
+
+    val allUrls: List<String>
+        get() = EntryFieldCodec.allUrls(url, additionalUrlsJson)
 }

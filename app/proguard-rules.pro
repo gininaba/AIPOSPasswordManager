@@ -17,15 +17,21 @@
 # Gson encrypted backup DTOs (serialized/deserialized by field name)
 -keep class com.aipos.aipospm.ui.viewmodels.BackupPayload { *; }
 -keep class com.aipos.aipospm.ui.viewmodels.AppSettingsBackup { *; }
+-keep class com.aipos.aipospm.ui.viewmodels.CustomFieldBackup { *; }
 -keep class com.aipos.aipospm.ui.viewmodels.CategoryBackup { *; }
 -keep class com.aipos.aipospm.ui.viewmodels.PasswordBackup { *; }
 -keep class com.aipos.aipospm.ui.viewmodels.ApiKeyBackup { *; }
 -keep class com.aipos.aipospm.ui.viewmodels.PasskeyBackup { *; }
+-keep class com.aipos.aipospm.data.VaultCustomField { *; }
+-keep class com.aipos.aipospm.data.EntryFieldCodec$WireCustomField { *; }
 
 # Persisted enums resolved via valueOf() from SharedPreferences, Room, and backups
 -keep enum com.aipos.aipospm.data.SortOption { *; }
 -keep enum com.aipos.aipospm.data.AppThemeMode { *; }
 -keep enum com.aipos.aipospm.data.CategoryType { *; }
+-keep enum com.aipos.aipospm.data.CustomFieldType { *; }
+-keep enum com.aipos.aipospm.data.DefaultLandingTab { *; }
+-keep enum com.aipos.aipospm.data.AppIconPreset { *; }
 -keep enum com.aipos.aipospm.security.GeneratorMode { *; }
 -keep enum com.aipos.aipospm.security.SeparatorPreset { *; }
 

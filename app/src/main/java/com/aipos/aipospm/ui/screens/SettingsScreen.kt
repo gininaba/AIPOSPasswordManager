@@ -93,11 +93,14 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.aipos.aipospm.data.AppIconManager
 import com.aipos.aipospm.data.AppThemeMode
 import com.aipos.aipospm.data.ReleaseChangelogCatalog
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.ClipboardHelper
 import com.aipos.aipospm.ui.components.AdaptiveCenteredBox
+import com.aipos.aipospm.ui.components.AppIconPickerSection
+import com.aipos.aipospm.ui.components.DefaultLandingTabSection
 import com.aipos.aipospm.ui.components.SettingsGroupDivider
 import com.aipos.aipospm.ui.components.SettingsNavigationRow
 import com.aipos.aipospm.ui.components.SettingsSectionGroup
@@ -147,6 +150,8 @@ fun SettingsScreen(
     val themeMode by vaultPrefs.themeMode.collectAsStateWithLifecycle()
     val dynamicColorEnabled by vaultPrefs.dynamicColorEnabled.collectAsStateWithLifecycle()
     val startupSplashEnabled by vaultPrefs.startupSplashEnabled.collectAsStateWithLifecycle()
+    val defaultLandingTab by vaultPrefs.defaultLandingTab.collectAsStateWithLifecycle()
+    val appIconPreset by vaultPrefs.appIconPreset.collectAsStateWithLifecycle()
     var showWhatsNewSheet by remember { mutableStateOf(false) }
 
     fun checkPasskeyProviderEnabled(): Boolean {
@@ -829,6 +834,30 @@ fun SettingsScreen(
                             }
                         )
                     }
+
+                    SettingsGroupDivider()
+
+                    AppIconPickerSection(
+                        selectedPreset = appIconPreset,
+                        onSelectPreset = { preset ->
+                            if (appIconPreset != preset) {
+                                vaultPrefs.setAppIconPreset(preset)
+                                AppIconManager.applyPreset(context, preset)
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        "App icon set to ${preset.displayName}. Launcher may take a moment to refresh."
+                                    )
+                                }
+                            }
+                        }
+                    )
+
+                    SettingsGroupDivider()
+
+                    DefaultLandingTabSection(
+                        selectedTab = defaultLandingTab,
+                        onSelectTab = { vaultPrefs.setDefaultLandingTab(it) }
+                    )
                 }
 
                 // Security Section

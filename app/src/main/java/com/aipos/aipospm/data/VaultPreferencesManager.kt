@@ -28,6 +28,20 @@ enum class AppThemeMode(val displayName: String) {
     DARK("Dark")
 }
 
+@androidx.annotation.Keep
+enum class DefaultLandingTab(val tabIndex: Int, val displayName: String) {
+    HOME(0, "Home"),
+    PASSWORDS(1, "Passwords"),
+    API_KEYS(2, "API Keys");
+
+    companion object {
+        fun fromNameOrDefault(raw: String?): DefaultLandingTab {
+            if (raw.isNullOrBlank()) return HOME
+            return entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: HOME
+        }
+    }
+}
+
 /**
  * Manages user sorting preferences, appearance settings, UX toggles, and upgrade-notice tracking.
  */
@@ -64,6 +78,12 @@ class VaultPreferencesManager(context: Context) {
     )
     val startupSplashEnabled: StateFlow<Boolean> = _startupSplashEnabled.asStateFlow()
 
+    private val _defaultLandingTab = MutableStateFlow(readDefaultLandingTab())
+    val defaultLandingTab: StateFlow<DefaultLandingTab> = _defaultLandingTab.asStateFlow()
+
+    private val _appIconPreset = MutableStateFlow(readAppIconPreset())
+    val appIconPreset: StateFlow<AppIconPreset> = _appIconPreset.asStateFlow()
+
     companion object {
         private const val PREFS_NAME = "aipos_vault_prefs"
         private const val KEY_PASSWORD_SORT_OPTION = "password_sort_option"
@@ -79,6 +99,8 @@ class VaultPreferencesManager(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_DYNAMIC_COLOR_ENABLED = "dynamic_color_enabled"
         private const val KEY_STARTUP_SPLASH_ENABLED = "startup_splash_enabled"
+        private const val KEY_DEFAULT_LANDING_TAB = "default_landing_tab"
+        private const val KEY_APP_ICON_PRESET = "app_icon_preset"
         private const val KEY_GEN_MODE = "gen_mode"
         private const val KEY_GEN_LENGTH = "gen_length"
         private const val KEY_GEN_UPPERCASE = "gen_uppercase"
@@ -122,8 +144,8 @@ class VaultPreferencesManager(context: Context) {
          */
         fun resolveAppVersionInfo(
             context: Context,
-            fallbackVersionCode: Int = 27,
-            fallbackVersionName: String = "1.8.0"
+            fallbackVersionCode: Int = 28,
+            fallbackVersionName: String = "1.9.0-beta.1"
         ): Pair<Int, String> {
             return try {
                 val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -409,6 +431,28 @@ class VaultPreferencesManager(context: Context) {
     fun setStartupSplashEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_STARTUP_SPLASH_ENABLED, enabled).apply()
         _startupSplashEnabled.value = enabled
+    }
+
+    private fun readDefaultLandingTab(): DefaultLandingTab {
+        return DefaultLandingTab.fromNameOrDefault(prefs.getString(KEY_DEFAULT_LANDING_TAB, DefaultLandingTab.HOME.name))
+    }
+
+    fun getDefaultLandingTab(): DefaultLandingTab = readDefaultLandingTab()
+
+    fun setDefaultLandingTab(tab: DefaultLandingTab) {
+        prefs.edit().putString(KEY_DEFAULT_LANDING_TAB, tab.name).apply()
+        _defaultLandingTab.value = tab
+    }
+
+    private fun readAppIconPreset(): AppIconPreset {
+        return AppIconPreset.fromNameOrDefault(prefs.getString(KEY_APP_ICON_PRESET, AppIconPreset.CLASSIC_BLACK.name))
+    }
+
+    fun getAppIconPreset(): AppIconPreset = readAppIconPreset()
+
+    fun setAppIconPreset(preset: AppIconPreset) {
+        prefs.edit().putString(KEY_APP_ICON_PRESET, preset.name).apply()
+        _appIconPreset.value = preset
     }
 
     fun getGeneratorPreferences(): GeneratorPreferences {

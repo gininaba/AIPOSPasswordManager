@@ -8,7 +8,10 @@ import app.keemobile.kotpass.database.decode
 import app.keemobile.kotpass.errors.CryptoError
 import app.keemobile.kotpass.errors.FormatError
 import app.keemobile.kotpass.errors.KeyfileError
+import app.keemobile.kotpass.models.EntryValue
 import app.keemobile.kotpass.models.Group
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.VaultCustomField
 import com.aipos.aipospm.passkey.WebAuthnCrypto
 import java.io.ByteArrayInputStream
 import java.nio.CharBuffer
@@ -309,24 +312,44 @@ object KdbxVaultImporter {
 
             val totpSecret = extractTotpFromFields(entry.fields)
 
-            val extraFields = buildList {
-                for ((key, fieldVal) in entry.fields) {
-                    if (key in STANDARD_FIELD_KEYS) continue
-                    if (key in TOTP_METADATA_KEYS) continue
-                    val value = fieldVal.content
-                    if (value.isNotBlank()) {
-                        add("$key: $value")
+            var email = ""
+            val additionalUrls = mutableListOf<String>()
+            val customFields = mutableListOf<VaultCustomField>()
+            for ((key, fieldVal) in entry.fields) {
+                if (key in STANDARD_FIELD_KEYS) continue
+                if (key in TOTP_METADATA_KEYS) continue
+                val value = fieldVal.content
+                if (value.isBlank()) continue
+                val cleanKey = key.trim()
+                when {
+                    (cleanKey.equals("Email", ignoreCase = true) || cleanKey.equals("E-Mail", ignoreCase = true)) &&
+                        email.isBlank() && fieldVal !is EntryValue.Encrypted -> {
+                        email = value.trim()
+                    }
+                    cleanKey.startsWith("KP2A_URL_", ignoreCase = true) ||
+                        cleanKey.matches(Regex("^URL_\\d+$", RegexOption.IGNORE_CASE)) -> {
+                        value.trim().takeIf { it.isNotEmpty() }?.let { additionalUrls.add(it) }
+                    }
+                    else -> {
+                        val fieldType = if (fieldVal is EntryValue.Encrypted) {
+                            CustomFieldType.HIDDEN
+                        } else {
+                            CustomFieldType.TEXT
+                        }
+                        customFields.add(
+                            VaultCustomField(
+                                label = cleanKey.ifBlank { "Custom Field" },
+                                value = value,
+                                type = fieldType
+                            )
+                        )
                     }
                 }
             }
 
-            val mergedNotes = when {
-                extraFields.isEmpty() -> baseNotes
-                baseNotes.isBlank() -> extraFields.joinToString("\n")
-                else -> "$baseNotes\n\n${extraFields.joinToString("\n")}"
-            }
-
-            if (title.isBlank() && username.isBlank() && password.isBlank() && mergedNotes.isBlank() && totpSecret == null) {
+            if (title.isBlank() && username.isBlank() && email.isBlank() &&
+                password.isBlank() && baseNotes.isBlank() && totpSecret == null && customFields.isEmpty()
+            ) {
                 continue
             }
 
@@ -336,10 +359,13 @@ object KdbxVaultImporter {
                     username = username,
                     password = password,
                     url = url,
-                    notes = mergedNotes,
+                    notes = baseNotes,
                     categoryName = currentCategoryPath,
                     isFavorite = false,
-                    totpSecret = totpSecret
+                    totpSecret = totpSecret,
+                    email = email,
+                    additionalUrls = additionalUrls,
+                    customFields = customFields
                 )
             )
         }

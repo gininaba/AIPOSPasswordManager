@@ -11,7 +11,7 @@ import com.aipos.aipospm.security.CryptoManager
 
 @Database(
     entities = [PasswordEntry::class, ApiKeyEntry::class, Category::class, PasskeyEntry::class],
-    version = 8,
+    version = 9,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -34,6 +34,23 @@ abstract class AppDatabase : RoomDatabase() {
         private var INSTANCE: AppDatabase? = null
 
         internal val MIGRATION_7_8: Migration = createMigration7To8()
+
+        /**
+         * Room v8 -> v9 migration (#35):
+         * - Adds optional `email`, `additionalUrlsJson`, `encryptedCustomFields`, and `customFieldsIv`
+         *   columns to `passwords` (leaving existing `username` values untouched).
+         * - Adds `encryptedCustomFields` and `customFieldsIv` columns to `api_keys`.
+         */
+        internal val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE passwords ADD COLUMN email TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE passwords ADD COLUMN additionalUrlsJson TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE passwords ADD COLUMN encryptedCustomFields TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE passwords ADD COLUMN customFieldsIv TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE api_keys ADD COLUMN encryptedCustomFields TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE api_keys ADD COLUMN customFieldsIv TEXT NOT NULL DEFAULT ''")
+            }
+        }
 
         /**
          * Room v7 -> v8 migration: adds `encryptedNotes` + `notesIv` to `passwords` and `api_keys`,
@@ -89,7 +106,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "aipos_password_manager.db"
                 )
-                    .addMigrations(MIGRATION_7_8)
+                    .addMigrations(MIGRATION_7_8, MIGRATION_8_9)
                     .build()
                 INSTANCE = instance
                 instance

@@ -42,6 +42,10 @@ import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
 import com.aipos.aipospm.data.CategoryPresets
 import com.aipos.aipospm.data.CategoryType
+import com.aipos.aipospm.data.EntryFieldCodec
+import com.aipos.aipospm.data.VaultCustomField
+import com.aipos.aipospm.ui.components.CustomFieldsEditorSection
+import com.aipos.aipospm.ui.components.IncognitoInputContainer
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.filled.Password
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -134,9 +138,12 @@ fun AddEditPasswordScreen(
 
     var title by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var url by rememberSaveable { mutableStateOf("") }
+    var additionalUrls by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
     var notes by remember { mutableStateOf("") }
+    var customFields by remember { mutableStateOf<List<VaultCustomField>>(emptyList()) }
     var selectedCategoryId by rememberSaveable { mutableStateOf<Int?>(null) }
     var isFavorite by rememberSaveable { mutableStateOf(false) }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -197,15 +204,24 @@ fun AddEditPasswordScreen(
     }
 
     // Populate fields once when entry is loaded
-    LaunchedEffect(uiState.selectedPassword, uiState.decryptedPassword, uiState.decryptedNotes, hasLoadedInitialData) {
+    LaunchedEffect(
+        uiState.selectedPassword,
+        uiState.decryptedPassword,
+        uiState.decryptedNotes,
+        uiState.decryptedCustomFields,
+        hasLoadedInitialData
+    ) {
         if (isEditing && !hasLoadedInitialData) {
             val entry = uiState.selectedPassword
             if (entry != null && entry.id == passwordId && !uiState.isLoading) {
                 title = entry.title
                 username = entry.username
+                email = entry.email
                 password = uiState.decryptedPassword
                 url = entry.url
+                additionalUrls = entry.additionalUrls
                 notes = uiState.decryptedNotes
+                customFields = uiState.decryptedCustomFields
                 selectedCategoryId = entry.categoryId
                 isFavorite = entry.isFavorite
                 iconId = entry.icon
@@ -570,19 +586,39 @@ fun AddEditPasswordScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            OutlinedTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = { Text("Username / Email") },
-                placeholder = { Text("Optional — leave blank for notes or PINs") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Email,
-                    autoCorrectEnabled = false
-                ),
-                shape = RoundedCornerShape(12.dp)
-            )
+            IncognitoInputContainer {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username") },
+                        placeholder = { Text("Optional — username or login handle") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            autoCorrectEnabled = false
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email") },
+                        placeholder = { Text("Optional — separate email address") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            autoCorrectEnabled = false
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -704,7 +740,7 @@ fun AddEditPasswordScreen(
             OutlinedTextField(
                 value = url,
                 onValueChange = { url = it },
-                label = { Text("Website URL") },
+                label = { Text(if (additionalUrls.isNotEmpty()) "Primary Website URL" else "Website URL") },
                 placeholder = { Text("https://example.com") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -715,7 +751,62 @@ fun AddEditPasswordScreen(
                 shape = RoundedCornerShape(12.dp)
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            additionalUrls.forEachIndexed { idx, extraUrl ->
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = extraUrl,
+                    onValueChange = { newUrl ->
+                        val updated = additionalUrls.toMutableList()
+                        updated[idx] = newUrl
+                        additionalUrls = updated
+                    },
+                    label = { Text("Website URL ${idx + 2}") },
+                    placeholder = { Text("https://sub.example.com or androidapp://pkg") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        autoCorrectEnabled = false
+                    ),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                val updated = additionalUrls.toMutableList()
+                                updated.removeAt(idx)
+                                additionalUrls = updated
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Remove website URL"
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                )
+            }
+
+            if (1 + additionalUrls.size < EntryFieldCodec.MAX_ADDITIONAL_URLS) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Start
+                ) {
+                    TextButton(
+                        onClick = { additionalUrls = additionalUrls + "" },
+                        modifier = Modifier.padding(start = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add Website")
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier
@@ -764,6 +855,13 @@ fun AddEditPasswordScreen(
                     onDismiss = { showFullScreenNotes = false }
                 )
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            CustomFieldsEditorSection(
+                fields = customFields,
+                onFieldsChange = { customFields = it }
+            )
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -880,7 +978,10 @@ fun AddEditPasswordScreen(
                         isFavorite = isFavorite,
                         totpSecret = totpSecret.trim().ifBlank { null },
                         icon = iconId,
-                        excludeFromAudit = excludeFromAudit
+                        excludeFromAudit = excludeFromAudit,
+                        email = email.trim(),
+                        additionalUrls = additionalUrls,
+                        customFields = customFields
                     )
                 },
                 modifier = Modifier

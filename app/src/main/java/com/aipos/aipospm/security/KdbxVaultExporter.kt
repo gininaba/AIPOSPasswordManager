@@ -12,6 +12,8 @@ import app.keemobile.kotpass.models.EntryFields
 import app.keemobile.kotpass.models.EntryValue
 import app.keemobile.kotpass.models.Group
 import app.keemobile.kotpass.models.Meta
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.VaultCustomField
 import java.io.OutputStream
 import java.nio.CharBuffer
 import java.util.UUID
@@ -173,21 +175,32 @@ object KdbxVaultExporter {
         if (record.username.isNotEmpty()) {
             fields[BasicField.UserName()] = EntryValue.Plain(record.username)
         }
+        if (record.email.isNotBlank() && !record.email.trim().equals(record.username.trim(), ignoreCase = true)) {
+            fields["Email"] = EntryValue.Plain(record.email.trim())
+        }
         if (record.password.isNotEmpty()) {
             fields[BasicField.Password()] = EntryValue.Encrypted(EncryptedValue.fromString(record.password))
         }
         if (record.url.isNotEmpty()) {
             fields[BasicField.Url()] = EntryValue.Plain(record.url)
         }
+        record.additionalUrls.forEachIndexed { idx, extraUrl ->
+            val trimmed = extraUrl.trim()
+            if (trimmed.isNotEmpty()) {
+                fields["KP2A_URL_${idx + 1}"] = EntryValue.Plain(trimmed)
+            }
+        }
         if (record.notes.isNotEmpty()) {
             fields[BasicField.Notes()] = EntryValue.Plain(record.notes)
         }
+        val totpAccount = record.username.ifBlank { record.email }
         val totpUri = record.totpSecret
             ?.takeIf { it.isNotBlank() }
-            ?.let { EmergencyPdfPayloadBuilder.buildTotpUri(record.title, record.username, it) }
+            ?.let { EmergencyPdfPayloadBuilder.buildTotpUri(record.title, totpAccount, it) }
         if (!totpUri.isNullOrBlank()) {
             fields["otp"] = EntryValue.Encrypted(EncryptedValue.fromString(totpUri))
         }
+        appendCustomFieldsToKdbx(fields, record.customFields)
         return Entry(
             uuid = UUID.randomUUID(),
             fields = EntryFields(fields)
@@ -203,10 +216,37 @@ object KdbxVaultExporter {
         if (record.notes.isNotEmpty()) {
             fields[BasicField.Notes()] = EntryValue.Plain(record.notes)
         }
+        appendCustomFieldsToKdbx(fields, record.customFields)
         return Entry(
             uuid = UUID.randomUUID(),
             fields = EntryFields(fields)
         )
+    }
+
+    private val RESERVED_KDBX_FIELD_KEYS = setOf(
+        "title", "username", "password", "url", "notes", "email", "otp"
+    )
+
+    private fun appendCustomFieldsToKdbx(
+        fields: LinkedHashMap<String, EntryValue>,
+        customFields: List<VaultCustomField>
+    ) {
+        for (customField in customFields) {
+            val baseKey = customField.label.trim().ifEmpty { "Custom Field" }
+            var candidateKey = baseKey
+            var suffix = 2
+            while (candidateKey.lowercase() in RESERVED_KDBX_FIELD_KEYS ||
+                fields.keys.any { it.equals(candidateKey, ignoreCase = true) }
+            ) {
+                candidateKey = "$baseKey ($suffix)"
+                suffix++
+            }
+            fields[candidateKey] = if (customField.type == CustomFieldType.HIDDEN) {
+                EntryValue.Encrypted(EncryptedValue.fromString(customField.value))
+            } else {
+                EntryValue.Plain(customField.value)
+            }
+        }
     }
 
     private fun encodeCharsToUtf8(chars: CharArray): ByteArray {

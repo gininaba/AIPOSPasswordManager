@@ -8,11 +8,17 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.aipos.aipospm.data.ApiKeyEntry
 import com.aipos.aipospm.data.AppDatabase
+import com.aipos.aipospm.data.AppIconManager
+import com.aipos.aipospm.data.AppIconPreset
 import com.aipos.aipospm.data.Category
 import com.aipos.aipospm.data.CategoryType
+import com.aipos.aipospm.data.CustomFieldType
+import com.aipos.aipospm.data.DefaultLandingTab
+import com.aipos.aipospm.data.EntryFieldCodec
 import com.aipos.aipospm.data.PasskeyEntry
 import com.aipos.aipospm.data.PasswordEntry
 import com.aipos.aipospm.data.SortOption
+import com.aipos.aipospm.data.VaultCustomField
 import com.aipos.aipospm.data.VaultPreferencesManager
 import com.aipos.aipospm.security.BackupManager
 import com.aipos.aipospm.security.BiometricHelper
@@ -83,7 +89,16 @@ data class AppSettingsBackup(
     val trustedAutofillAppLinks: List<String>? = null,
     val themeMode: String? = null,
     val dynamicColorEnabled: Boolean? = null,
-    val startupSplashEnabled: Boolean? = null
+    val startupSplashEnabled: Boolean? = null,
+    val defaultLandingTab: String? = null,
+    val appIconPreset: String? = null
+)
+
+@androidx.annotation.Keep
+data class CustomFieldBackup(
+    val label: String?,
+    val value: String?,
+    val type: String? = null
 )
 
 @androidx.annotation.Keep
@@ -109,7 +124,10 @@ data class PasswordBackup(
     val plaintextTotp: String? = null,
     val customOrder: Int? = null,
     val icon: String? = null,
-    val excludeFromAudit: Boolean? = null
+    val excludeFromAudit: Boolean? = null,
+    val email: String? = null,
+    val additionalUrls: List<String>? = null,
+    val customFields: List<CustomFieldBackup>? = null
 )
 
 @androidx.annotation.Keep
@@ -123,7 +141,8 @@ data class ApiKeyBackup(
     val createdAt: Long?,
     val updatedAt: Long?,
     val customOrder: Int? = null,
-    val icon: String? = null
+    val icon: String? = null,
+    val customFields: List<CustomFieldBackup>? = null
 )
 
 @androidx.annotation.Keep
@@ -170,6 +189,7 @@ data class PasswordUiState(
     val decryptedPassword: String = "",
     val decryptedTotpSecret: String = "",
     val decryptedNotes: String = "",
+    val decryptedCustomFields: List<VaultCustomField> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
     val saveSuccess: Boolean = false
@@ -492,7 +512,10 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         isFavorite: Boolean,
         totpSecret: String? = null,
         icon: String? = null,
-        excludeFromAudit: Boolean = false
+        excludeFromAudit: Boolean = false,
+        email: String = "",
+        additionalUrls: List<String> = emptyList(),
+        customFields: List<VaultCustomField> = emptyList()
     ) {
         viewModelScope.launch {
             try {
@@ -502,21 +525,29 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     val encTotp: String?,
                     val totpIv: String?,
                     val encNotes: String,
-                    val notesIv: String
+                    val notesIv: String,
+                    val encCustomFields: String,
+                    val customFieldsIv: String
                 )
+                val cleanUrl = url.trim()
+                val encodedAdditionalUrls = EntryFieldCodec.encodeAdditionalUrls(cleanUrl, additionalUrls)
                 val encryptedFields = withContext(Dispatchers.Default) {
                     val (enc, pwIv) = cryptoManager.encrypt(password)
                     val totpPair: Pair<String, String>? = if (!totpSecret.isNullOrBlank()) {
                         cryptoManager.encrypt(totpSecret)
                     } else null
                     val (encNotes, notesIv) = cryptoManager.encryptOptional(notes)
+                    val encodedCustomFields = EntryFieldCodec.encodeCustomFields(customFields)
+                    val (encCf, cfIv) = cryptoManager.encryptOptional(encodedCustomFields)
                     EncryptedSaveFields(
                         encPw = enc,
                         pwIv = pwIv,
                         encTotp = totpPair?.first,
                         totpIv = totpPair?.second,
                         encNotes = encNotes,
-                        notesIv = notesIv
+                        notesIv = notesIv,
+                        encCustomFields = encCf,
+                        customFieldsIv = cfIv
                     )
                 }
 
@@ -543,7 +574,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     username = username,
                     encryptedPassword = encryptedFields.encPw,
                     iv = encryptedFields.pwIv,
-                    url = url,
+                    url = cleanUrl,
                     notes = "",
                     categoryId = categoryId,
                     isFavorite = isFavorite,
@@ -555,7 +586,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     icon = icon,
                     excludeFromAudit = excludeFromAudit,
                     encryptedNotes = encryptedFields.encNotes,
-                    notesIv = encryptedFields.notesIv
+                    notesIv = encryptedFields.notesIv,
+                    email = email.trim(),
+                    additionalUrlsJson = encodedAdditionalUrls,
+                    encryptedCustomFields = encryptedFields.encCustomFields,
+                    customFieldsIv = encryptedFields.customFieldsIv
                 )
                 if (id != null) {
                     passwordDao.updatePassword(entry)
@@ -619,6 +654,17 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         } catch (e: Exception) {
                             throw IllegalStateException("Failed to decrypt notes for '${it.title}'. Export aborted to prevent data loss.", e)
                         }
+                        val customFieldsBackup = if (it.hasCustomFields) {
+                            val cfJson = try {
+                                cryptoManager.decryptOptional(it.encryptedCustomFields, it.customFieldsIv)
+                            } catch (e: Exception) {
+                                throw IllegalStateException("Failed to decrypt custom fields for '${it.title}'. Export aborted to prevent data loss.", e)
+                            }
+                            EntryFieldCodec.decodeCustomFields(cfJson).map { cf ->
+                                CustomFieldBackup(label = cf.label, value = cf.value, type = cf.type.name)
+                            }.ifEmpty { null }
+                        } else null
+                        val extraUrls = it.additionalUrls.ifEmpty { null }
                         PasswordBackup(
                             id = it.id,
                             title = it.title,
@@ -633,7 +679,10 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             plaintextTotp = plaintextTotp,
                             customOrder = it.customOrder,
                             icon = it.icon,
-                            excludeFromAudit = it.excludeFromAudit
+                            excludeFromAudit = it.excludeFromAudit,
+                            email = it.email.ifBlank { null },
+                            additionalUrls = extraUrls,
+                            customFields = customFieldsBackup
                         )
                     }
                     val apiBackup = apiKeysList.map {
@@ -647,6 +696,16 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         } catch (e: Exception) {
                             throw IllegalStateException("Failed to decrypt notes for API key '${it.serviceName}'. Export aborted to prevent data loss.", e)
                         }
+                        val customFieldsBackup = if (it.hasCustomFields) {
+                            val cfJson = try {
+                                cryptoManager.decryptOptional(it.encryptedCustomFields, it.customFieldsIv)
+                            } catch (e: Exception) {
+                                throw IllegalStateException("Failed to decrypt custom fields for API key '${it.serviceName}'. Export aborted to prevent data loss.", e)
+                            }
+                            EntryFieldCodec.decodeCustomFields(cfJson).map { cf ->
+                                CustomFieldBackup(label = cf.label, value = cf.value, type = cf.type.name)
+                            }.ifEmpty { null }
+                        } else null
                         ApiKeyBackup(
                             id = it.id,
                             serviceName = it.serviceName,
@@ -657,7 +716,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             createdAt = it.createdAt,
                             updatedAt = it.updatedAt,
                             customOrder = it.customOrder,
-                            icon = it.icon
+                            icon = it.icon,
+                            customFields = customFieldsBackup
                         )
                     }
                     val pkBackup = passkeysList.map {
@@ -702,12 +762,14 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             trustedAutofillAppLinks = vaultPrefs.getTrustedAutofillAppLinks().sorted(),
                             themeMode = vaultPrefs.getThemeMode().name,
                             dynamicColorEnabled = vaultPrefs.isDynamicColorEnabled(),
-                            startupSplashEnabled = vaultPrefs.isStartupSplashEnabled()
+                            startupSplashEnabled = vaultPrefs.isStartupSplashEnabled(),
+                            defaultLandingTab = vaultPrefs.getDefaultLandingTab().name,
+                            appIconPreset = vaultPrefs.getAppIconPreset().name
                         )
                     } else null
 
                     val payload = BackupPayload(
-                        version = 8,
+                        version = 9,
                         categories = bundle.categories,
                         passwords = bundle.passwords,
                         apiKeys = bundle.apiKeys,
@@ -783,6 +845,9 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     val totpIv: String?,
                     val notesEnc: String,
                     val notesIv: String,
+                    val cfEnc: String,
+                    val cfIv: String,
+                    val additionalUrlsJson: String,
                     val backup: PasswordBackup
                 )
                 data class EncryptedApiEntry(
@@ -790,6 +855,8 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     val iv: String,
                     val notesEnc: String,
                     val notesIv: String,
+                    val cfEnc: String,
+                    val cfIv: String,
                     val backup: ApiKeyBackup
                 )
                 data class EncryptedPasskeyBackup(val encKey: String, val iv: String, val backup: PasskeyBackup)
@@ -800,12 +867,32 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             cryptoManager.encrypt(p.plaintextTotp)
                         } else null
                         val (notesEnc, notesIv) = cryptoManager.encryptOptional(p.notes ?: "")
-                        EncryptedPwEntry(enc, iv, totpPair?.first, totpPair?.second, notesEnc, notesIv, p)
+                        val customFields = p.customFields.orEmpty().map { cf ->
+                            VaultCustomField(
+                                label = cf.label.orEmpty(),
+                                value = cf.value.orEmpty(),
+                                type = CustomFieldType.fromNameOrDefault(cf.type)
+                            )
+                        }
+                        val (cfEnc, cfIv) = cryptoManager.encryptOptional(EntryFieldCodec.encodeCustomFields(customFields))
+                        val extraUrlsJson = EntryFieldCodec.encodeAdditionalUrls(
+                            primaryUrl = p.url ?: "",
+                            additionalUrls = p.additionalUrls.orEmpty()
+                        )
+                        EncryptedPwEntry(enc, iv, totpPair?.first, totpPair?.second, notesEnc, notesIv, cfEnc, cfIv, extraUrlsJson, p)
                     }
                     val apiList = payload.apiKeys.orEmpty().map { k ->
                         val (enc, iv) = cryptoManager.encrypt(k.plaintext ?: "")
                         val (notesEnc, notesIv) = cryptoManager.encryptOptional(k.notes ?: "")
-                        EncryptedApiEntry(enc, iv, notesEnc, notesIv, k)
+                        val customFields = k.customFields.orEmpty().map { cf ->
+                            VaultCustomField(
+                                label = cf.label.orEmpty(),
+                                value = cf.value.orEmpty(),
+                                type = CustomFieldType.fromNameOrDefault(cf.type)
+                            )
+                        }
+                        val (cfEnc, cfIv) = cryptoManager.encryptOptional(EntryFieldCodec.encodeCustomFields(customFields))
+                        EncryptedApiEntry(enc, iv, notesEnc, notesIv, cfEnc, cfIv, k)
                     }
                     val pkList = payload.passkeys.orEmpty().mapNotNull { pk ->
                         val plainKey = pk.plaintextPrivateKey
@@ -888,7 +975,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             icon = entry.backup.icon,
                             excludeFromAudit = entry.backup.excludeFromAudit ?: false,
                             encryptedNotes = entry.notesEnc,
-                            notesIv = entry.notesIv
+                            notesIv = entry.notesIv,
+                            email = entry.backup.email?.trim().orEmpty(),
+                            additionalUrlsJson = entry.additionalUrlsJson,
+                            encryptedCustomFields = entry.cfEnc,
+                            customFieldsIv = entry.cfIv
                         )
                     }
                     passwordDao.insertPasswords(passwordsToInsert)
@@ -907,7 +998,9 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             customOrder = entry.backup.customOrder ?: 0,
                             icon = entry.backup.icon,
                             encryptedNotes = entry.notesEnc,
-                            notesIv = entry.notesIv
+                            notesIv = entry.notesIv,
+                            encryptedCustomFields = entry.cfEnc,
+                            customFieldsIv = entry.cfIv
                         )
                     }
                     db.apiKeyDao().insertApiKeys(apiKeysToInsert)
@@ -972,6 +1065,14 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     }
                     settings.dynamicColorEnabled?.let { vaultPrefs.setDynamicColorEnabled(it) }
                     settings.startupSplashEnabled?.let { vaultPrefs.setStartupSplashEnabled(it) }
+                    settings.defaultLandingTab?.let { tabName ->
+                        vaultPrefs.setDefaultLandingTab(DefaultLandingTab.fromNameOrDefault(tabName))
+                    }
+                    settings.appIconPreset?.let { presetName ->
+                        val preset = AppIconPreset.fromNameOrDefault(presetName)
+                        vaultPrefs.setAppIconPreset(preset)
+                        AppIconManager.applyPreset(app, preset)
+                    }
                     refreshPreferencesFromStorage()
                 }
 
@@ -1155,11 +1256,15 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         data class EncryptedImportEntry(
             val title: String,
             val username: String,
+            val email: String,
             val encPw: String,
             val iv: String,
             val url: String,
+            val additionalUrlsJson: String,
             val encNotes: String,
             val notesIv: String,
+            val encCustomFields: String,
+            val customFieldsIv: String,
             val categoryName: String?,
             val isFavorite: Boolean,
             val encTotp: String?,
@@ -1173,14 +1278,21 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     cryptoManager.encrypt(entry.totpSecret)
                 } else null
                 val (encNotes, notesIv) = cryptoManager.encryptOptional(entry.notes)
+                val encodedCustomFields = EntryFieldCodec.encodeCustomFields(entry.customFields)
+                val (encCf, cfIv) = cryptoManager.encryptOptional(encodedCustomFields)
+                val additionalUrlsJson = EntryFieldCodec.encodeAdditionalUrls(entry.url, entry.additionalUrls)
                 EncryptedImportEntry(
                     title = entry.title,
                     username = entry.username,
+                    email = entry.email.trim(),
                     encPw = encPw,
                     iv = iv,
-                    url = entry.url,
+                    url = entry.url.trim(),
+                    additionalUrlsJson = additionalUrlsJson,
                     encNotes = encNotes,
                     notesIv = notesIv,
+                    encCustomFields = encCf,
+                    customFieldsIv = cfIv,
                     categoryName = entry.categoryName,
                     isFavorite = entry.isFavorite,
                     encTotp = totpPair?.first,
@@ -1248,7 +1360,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                             encryptedTotpSecret = entry.encTotp,
                             totpIv = entry.totpIv,
                             encryptedNotes = entry.encNotes,
-                            notesIv = entry.notesIv
+                            notesIv = entry.notesIv,
+                            email = entry.email,
+                            additionalUrlsJson = entry.additionalUrlsJson,
+                            encryptedCustomFields = entry.encCustomFields,
+                            customFieldsIv = entry.customFieldsIv
                         )
                     )
                 }
@@ -1330,6 +1446,13 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                                         cryptoManager.decrypt(entry.encryptedTotpSecret, entry.totpIv)
                                     }.getOrNull()
                                 } else null
+                                val customFields = if (options.includeCustomFields && entry.hasCustomFields) {
+                                    runCatching {
+                                        EntryFieldCodec.decodeCustomFields(
+                                            cryptoManager.decryptOptional(entry.encryptedCustomFields, entry.customFieldsIv)
+                                        )
+                                    }.getOrDefault(emptyList())
+                                } else emptyList()
                                 PdfPasswordItem(
                                     title = entry.title,
                                     categoryName = entry.categoryId?.let { categoriesById[it]?.name },
@@ -1337,7 +1460,10 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                                     password = pw,
                                     url = entry.url,
                                     notes = notes,
-                                    totpSecret = totp
+                                    totpSecret = totp,
+                                    email = entry.email,
+                                    additionalUrls = entry.additionalUrls,
+                                    customFields = customFields
                                 )
                             }
                     } else emptyList()
@@ -1358,12 +1484,20 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                                         cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
                                     }.getOrDefault("")
                                 } else ""
+                                val customFields = if (options.includeCustomFields && entry.hasCustomFields) {
+                                    runCatching {
+                                        EntryFieldCodec.decodeCustomFields(
+                                            cryptoManager.decryptOptional(entry.encryptedCustomFields, entry.customFieldsIv)
+                                        )
+                                    }.getOrDefault(emptyList())
+                                } else emptyList()
                                 PdfApiKeyItem(
                                     title = entry.serviceName,
                                     service = "",
                                     categoryName = entry.categoryId?.let { categoriesById[it]?.name },
                                     apiKey = secretKey,
-                                    notes = notes
+                                    notes = notes,
+                                    customFields = customFields
                                 )
                             }
                     } else emptyList()
@@ -1424,6 +1558,11 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     null
                 }
+                val customFields = if (entry.hasCustomFields) {
+                    EntryFieldCodec.decodeCustomFields(
+                        cryptoManager.decryptOptional(entry.encryptedCustomFields, entry.customFieldsIv)
+                    )
+                } else emptyList()
                 PortablePasswordRecord(
                     title = entry.title,
                     categoryName = entry.categoryId?.let { categoriesById[it]?.name },
@@ -1432,7 +1571,10 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                     url = entry.url,
                     notes = notes,
                     isFavorite = entry.isFavorite,
-                    totpSecret = totp
+                    totpSecret = totp,
+                    email = entry.email,
+                    additionalUrls = entry.additionalUrls,
+                    customFields = customFields
                 )
             }
 
@@ -1447,12 +1589,18 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                 .map { entry ->
                     val secretKey = cryptoManager.decrypt(entry.encryptedApiKey, entry.iv)
                     val notes = cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
+                    val customFields = if (entry.hasCustomFields) {
+                        EntryFieldCodec.decodeCustomFields(
+                            cryptoManager.decryptOptional(entry.encryptedCustomFields, entry.customFieldsIv)
+                        )
+                    } else emptyList()
                     PortableApiKeyRecord(
                         title = entry.serviceName,
                         categoryName = entry.categoryId?.let { categoriesById[it]?.name },
                         apiKey = secretKey,
                         notes = notes,
-                        isFavorite = entry.isFavorite
+                        isFavorite = entry.isFavorite,
+                        customFields = customFields
                     )
                 }
         } else {
@@ -1583,7 +1731,13 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
         loadJob = viewModelScope.launch {
             passwordDao.getPasswordById(id).collect { entry ->
                 if (entry != null) {
-                    val (decrypted, decryptedTotp, decryptedNotes) = withContext(Dispatchers.Default) {
+                    data class DecryptedEntryPayload(
+                        val password: String,
+                        val totp: String,
+                        val notes: String,
+                        val customFields: List<VaultCustomField>
+                    )
+                    val decryptedPayload = withContext(Dispatchers.Default) {
                         val pw = decryptPassword(entry)
                         val totp = if (entry.encryptedTotpSecret != null && entry.totpIv != null) {
                             try {
@@ -1593,13 +1747,21 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         val notes = try {
                             cryptoManager.decryptOptional(entry.encryptedNotes, entry.notesIv, entry.notes)
                         } catch (_: Exception) { "*** Decryption failed ***" }
-                        Triple(pw, totp, notes)
+                        val customFields = if (entry.hasCustomFields) {
+                            try {
+                                EntryFieldCodec.decodeCustomFields(
+                                    cryptoManager.decryptOptional(entry.encryptedCustomFields, entry.customFieldsIv)
+                                )
+                            } catch (_: Exception) { emptyList() }
+                        } else emptyList()
+                        DecryptedEntryPayload(pw, totp, notes, customFields)
                     }
                     _uiState.value = _uiState.value.copy(
                         selectedPassword = entry,
-                        decryptedPassword = decrypted,
-                        decryptedTotpSecret = decryptedTotp,
-                        decryptedNotes = decryptedNotes,
+                        decryptedPassword = decryptedPayload.password,
+                        decryptedTotpSecret = decryptedPayload.totp,
+                        decryptedNotes = decryptedPayload.notes,
+                        decryptedCustomFields = decryptedPayload.customFields,
                         isLoading = false
                     )
                 } else {
@@ -1608,6 +1770,7 @@ class PasswordViewModel(application: Application) : AndroidViewModel(application
                         decryptedPassword = "",
                         decryptedTotpSecret = "",
                         decryptedNotes = "",
+                        decryptedCustomFields = emptyList(),
                         isLoading = false
                     )
                 }
